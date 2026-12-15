@@ -1,3 +1,4 @@
+using SolidGround.Core.Accuracy;
 using SolidGround.Core.Geometry;
 using SolidGround.Core.Metadata;
 using SolidGround.Core.Simplification;
@@ -8,6 +9,32 @@ namespace SolidGround.Tests;
 
 public sealed class GridTerrainSimplifierTests
 {
+    // Fixture-specific regression bounds on interpolation error, in meters.
+    [Theory]
+    [InlineData(SimplificationMethod.UniformSampler, 800, 0.030)]
+    [InlineData(SimplificationMethod.UniformSampler, 1600, 0.016)]
+    [InlineData(SimplificationMethod.CurvatureAware, 800, 0.13)]
+    [InlineData(SimplificationMethod.CurvatureAware, 1600, 0.06)]
+    [InlineData(SimplificationMethod.CurvatureAware, 2400, 0.03)]
+    [InlineData(SimplificationMethod.CurvatureAware, 3200, 0.025)]
+    [InlineData(SimplificationMethod.UniformSampler, 4032, 0.0)]
+    public async Task RollingSlopeCoversEveryCellAndLimitsInterpolationError(
+        SimplificationMethod method, int budget, double maximumError)
+    {
+        ElevationGrid grid = BuildGrid(63, 64, (y, x) =>
+            Math.Round(183 + 0.06 * x - 0.035 * y + 1.3 * Math.Sin(x / 8d) * Math.Cos(y / 12d), 3),
+            anchor: new Coordinate2D(449674, 4604563));
+
+        SimplificationResult result = await new GridTerrainSimplifier().SimplifyAsync(
+            grid, new SimplificationRequest(budget, method), TestContext.Current.CancellationToken);
+
+        Assert.Equal(budget, result.RetainedPointCount);
+        TerrainErrorReport report = TerrainErrorAnalyzer.Analyze(grid, result.RetainedSamples, LengthUnit.Meter);
+        Assert.Equal(0, report.UncoveredCellCount);
+        Assert.Equal(4032, report.ComparedCellCount);
+        Assert.InRange(report.MaximumAbsoluteResidual, 0d, maximumError);
+    }
+
     [Fact]
     public async Task RidgeCellsAreRetainedAheadOfFlatterInteriorCellsUnderAModestBudget()
     {
@@ -337,9 +364,8 @@ public sealed class GridTerrainSimplifierTests
         // smaller than the number of blocks spanned by the first BlockRow(s) never reached any later BlockRow
         // at all -- the opposite of this pass's spreading purpose. This 30x30 flat plane with
         // coverageFloorFraction: 1.0 and pointBudget: perimeterCount + 2 forces coverageBudgetFinal to exactly
-        // 2 against a natural 2x2 block grid (blockSize = ceil(sqrt(900 / 2)) = 22, giving BlockRow 0 =
-        // interior rows 1-21 and BlockRow 1 = interior rows 22-28): the old row-major-with-early-break
-        // visitation put both picks in BlockRow 0 and never reached BlockRow 1 at all.
+        // 2 against a 2x2 block grid (ceil(sqrt(784 / 2)) = 20). Keep the original
+        // spread requirement of at least one sample in the last eight rows.
         ElevationGrid grid = UniformGrid(30, 30, 6d, rowOrder: GridRowOrder.SouthToNorth);
         GridTerrainSimplifier simplifier = new(coverageFloorFraction: 1.0d);
         const int perimeterCount = (2 * 30) + (2 * 30) - 4; // 116

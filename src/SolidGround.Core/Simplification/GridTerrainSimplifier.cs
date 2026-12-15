@@ -119,13 +119,7 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
         // docs/architecture/terrain-aware-decimation.md for the resulting OperationCanceledException contract.
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Retain-all branch (SolidGround Issue #24): when every candidate already fits the budget, retain the
-        // full row-major candidate list directly instead of routing it through Pass 2/3's block-quota
-        // bookkeeping. That bookkeeping exists to choose WHICH candidates to drop under a binding budget;
-        // asked to keep everything, it can still drop a handful of non-structural candidates even though the
-        // budget had room, because Pass 3 visits each spatial block at most once per call and a
-        // remainingForCoverage candidate sharing a block with an already-picked one is never revisited. See
-        // the "Three-pass budget allocation" section of docs/architecture/terrain-aware-decimation.md.
+        // No spatial ranking is necessary when every candidate fits (Issue #24).
         if (candidates.Count <= pointBudget)
         {
             SimplificationDiagnostics retainAllDiagnostics = BuildDiagnostics(
@@ -158,26 +152,22 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
                 .ThenBy(candidate => candidate.Column)
                 .ToList();
 
-            int curvatureTaken = Math.Min(curvatureAllotment, sortedByCurvature.Count);
-            curvatureSelected.AddRange(sortedByCurvature.Take(curvatureTaken));
-            List<Candidate> remainingForCoverage = sortedByCurvature.Skip(curvatureTaken).ToList();
-            int leftover = curvatureAllotment - curvatureTaken;
-            int coverageBudgetFinal = coverageReserve + leftover;
+            curvatureSelected.AddRange(sortedByCurvature.Take(curvatureAllotment));
 
-            if (coverageBudgetFinal > 0 && remainingForCoverage.Count > 0)
+            if (coverageReserve > 0)
             {
-                long totalCells = (long)grid.RowCount * grid.ColumnCount;
-                int blockSize = Math.Max(1, (int)Math.Ceiling(Math.Sqrt((double)totalCells / coverageBudgetFinal)));
+                int remainingCount = sortedByCurvature.Count - curvatureAllotment;
+                int blockSize = (int)Math.Ceiling(Math.Sqrt((double)remainingCount / coverageReserve));
 
-                List<IGrouping<(int BlockRow, int BlockColumn), Candidate>> blocksByRowThenColumn = remainingForCoverage
+                List<IGrouping<(int BlockRow, int BlockColumn), Candidate>> blocksByRowThenColumn = sortedByCurvature.Skip(curvatureAllotment)
                     .GroupBy(candidate => (BlockRow: candidate.Row / blockSize, BlockColumn: candidate.Column / blockSize))
                     .OrderBy(block => block.Key.BlockRow)
                     .ThenBy(block => block.Key.BlockColumn)
                     .ToList();
 
                 // Round-robin across BlockRows (SolidGround Issue #7 review): visiting every block in strict
-                // (BlockRow asc, BlockColumn asc) order and stopping the instant coverageBudgetFinal picks are
-                // made meant a coverageBudgetFinal smaller than the number of blocks spanned by the first
+                // (BlockRow asc, BlockColumn asc) order and stopping the instant coverageReserve picks are
+                // made meant a coverageReserve smaller than the number of blocks spanned by the first
                 // BlockRow(s) never reached any later BlockRow at all -- the opposite of this pass's spreading
                 // purpose. Visiting the earliest not-yet-visited block of every BlockRow (BlockRow ascending)
                 // before visiting any BlockRow's second block, and so on, guarantees every BlockRow that still
@@ -200,20 +190,21 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
                     }
                 }
 
-                foreach (IGrouping<(int BlockRow, int BlockColumn), Candidate> block in blocks)
+                // Favor the center of each block so that steep edges don't attract both passes.
+                // Revisit occupied blocks in waves until the reserve is spent.
+                double CenterDistance(Candidate candidate)
                 {
-                    if (coverageSelected.Count >= coverageBudgetFinal)
-                    {
-                        break;
-                    }
-
-                    Candidate picked = block
-                        .OrderByDescending(candidate => candidate.CurvatureMagnitude)
-                        .ThenBy(candidate => candidate.Row)
-                        .ThenBy(candidate => candidate.Column)
-                        .First();
-                    coverageSelected.Add(picked);
+                    double dr = candidate.Row % blockSize - (blockSize - 1) / 2d;
+                    double dc = candidate.Column % blockSize - (blockSize - 1) / 2d;
+                    return dr * dr + dc * dc;
                 }
+
+                coverageSelected.AddRange(blocks
+                    .SelectMany(block => block.OrderBy(CenterDistance)
+                        .Select((candidate, rank) => (candidate, rank)))
+                    .OrderBy(item => item.rank)
+                    .Take(coverageReserve)
+                    .Select(item => item.candidate));
             }
         }
 
@@ -239,12 +230,8 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
     }
 
     /// <summary>
-    /// Reachable only via an explicit <see cref="SimplificationMethod.UniformSampler"/> request. Performs no
-    /// structural or curvature classification: it selects <c>min(PointBudget, N)</c> candidates spanning the
-    /// full row-major candidate list evenly, using <c>floor(i * N / budget)</c> (see the "The comparison sampler:
-    /// UniformSampler" section of docs/architecture/terrain-aware-decimation.md). The removed-set
-    /// curvature/residual statistics are still computed (Pass 0 is shared by both methods) purely for honest
-    /// diagnostics; they play no part in which cells this method selects.
+    /// Sample both axes of complete rectangles including their endpoints when four corners fit.
+    /// Otherwise use row-major buckets over valid cells. Neither strategy ranks terrain features.
     /// </summary>
     private static SimplificationResult SimplifyUniform(ElevationGrid grid, SimplificationRequest request)
     {
@@ -259,21 +246,35 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
         {
             retained = new List<Candidate>(candidates);
         }
+        else if (pointBudget >= 4 && grid.RowCount > 1 && grid.ColumnCount > 1 && noDataOrExcludedCellCount == 0)
+        {
+            // Spread a rectangular sample over both axes, including both endpoints. Each
+            // selected row needs at least two points and can hold at most ColumnCount.
+            int rows = Math.Clamp((int)Math.Ceiling(Math.Sqrt((double)pointBudget * grid.RowCount / grid.ColumnCount)),
+                Math.Max(2, 1 + (pointBudget - 1) / grid.ColumnCount), Math.Min(grid.RowCount, pointBudget / 2));
+            retained = new List<Candidate>(pointBudget);
+            for (int i = 0; i < rows; i++)
+            {
+                int row = (int)Math.Round((double)i * (grid.RowCount - 1) / (rows - 1));
+                int columns = pointBudget / rows + (i < pointBudget % rows ? 1 : 0);
+                for (int j = 0; j < columns; j++)
+                {
+                    int column = (int)Math.Round((double)j * (grid.ColumnCount - 1) / (columns - 1));
+                    retained.Add(candidates[row * grid.ColumnCount + column]);
+                }
+            }
+        }
         else
         {
             retained = new List<Candidate>(pointBudget);
             for (int i = 0; i < pointBudget; i++)
             {
-                // 64-bit arithmetic: i * candidateCount can exceed int range for a large grid.
                 int index = (int)(((long)i * candidateCount) / pointBudget);
                 retained.Add(candidates[index]);
             }
         }
 
-        // Already row-major ascending by construction (candidates is row-major and the bucket indices used
-        // above are strictly increasing in i), but every method re-sorts the retained set by (Row asc, Column
-        // asc) as an explicit final step -- see the "Total ordering and determinism" section of
-        // docs/architecture/terrain-aware-decimation.md -- so it is reapplied rather than relied upon implicitly.
+        // Apply the same final ordering as the terrain-aware method.
         retained = [.. retained.OrderBy(candidate => candidate.Row).ThenBy(candidate => candidate.Column)];
 
         SimplificationDiagnostics diagnostics = BuildDiagnostics(
