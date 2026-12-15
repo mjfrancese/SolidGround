@@ -40,6 +40,7 @@ public sealed class TerrainProcessingPipelineTests
         TerrainProcessingOutcome outcome = await RunPipelineAsync(fixture, aoi: null, LocalSouthwestOrigin(), TestContext.Current.CancellationToken);
 
         Assert.Null(outcome.ClipResult);
+        Assert.Contains("1 missing inside the area, 0 excluded", outcome.FidelitySummary, StringComparison.Ordinal);
         Assert.Equal(WholeGridValidCellCount, outcome.Payload.Provenance.OriginalPointCount);
     }
 
@@ -60,6 +61,7 @@ public sealed class TerrainProcessingPipelineTests
 
         Assert.NotNull(outcome.ClipResult);
         Assert.Equal(6, outcome.Payload.Provenance.OriginalPointCount);
+        Assert.Contains("6 measured, 0 uncovered, 0 missing inside the area, 3 excluded", outcome.FidelitySummary, StringComparison.Ordinal);
         Assert.True(outcome.Payload.Provenance.OriginalPointCount < WholeGridValidCellCount);
     }
 

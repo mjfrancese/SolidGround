@@ -88,7 +88,7 @@ internal sealed partial class BuildingFloorReferenceViewModel : ObservableObject
         : $"Source elevation reference: {snapshot.Grid.VerticalReference.Datum}; native unit: {snapshot.Grid.VerticalReference.Unit}.";
     public string SelectedSampleHeight => selectedSample is null
         ? string.Empty
-        : $"Selected ground height: {selectedSample.Elevation.ToString("R", System.Globalization.CultureInfo.InvariantCulture)} {selectedSample.SourceReference.Unit} ({selectedSample.SourceReference.Datum}).";
+        : $"Source-grid ground height: {selectedSample.Elevation.ToString("R", System.Globalization.CultureInfo.InvariantCulture)} {selectedSample.SourceReference.Unit} ({selectedSample.SourceReference.Datum}). The simplified surface may differ.";
     public string Summary => Reference is null ? "Original source elevations" : Reference.Mode switch
     {
         FloorReferenceMode.KnownElevation => $"Known first-floor elevation on {Reference.TargetLevel.Name}",

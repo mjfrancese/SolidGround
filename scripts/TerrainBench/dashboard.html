@@ -1,0 +1,141 @@
+﻿<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SolidGround · Terrain review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5ef;color:#173835;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1240px;margin:auto;padding:24px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(23px,4vw,34px);letter-spacing:-1px;margin:0}h2{font-size:17px;margin:0 0 8px}p{margin:5px 0;color:#415e5a}
+small,label{font-size:12px;color:#466460}button,select,input{padding:8px;border-radius:5px;border:1px solid #b6c7bd;background:white;color:inherit;font:inherit;max-width:100%}
+button,select,tr[data-id]{cursor:pointer}button:hover,tr[data-id]:hover,tr.pick{background:#def0e7}
+.cards,.plans{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
+article,section{background:white;border:1px solid #d4ded6;border-radius:9px;padding:15px;min-width:0}article b{display:block;font-size:26px}
+.plans{grid-template-columns:1fr 1fr 1fr}canvas{width:100%;height:245px;display:block}
+section{margin:12px 0}.scroll{overflow:auto;max-height:470px}table{border-collapse:collapse;width:100%;font-size:13px;text-align:right;white-space:nowrap}
+td,th{padding:8px;border-bottom:1px solid #dfebe4}th{position:sticky;top:0;background:#f1f6f3}th:first-child,td:first-child{text-align:left}
+.bad{color:#ad3c21;font-weight:650}.good{color:#146944;font-weight:650}nav{justify-content:flex-start;margin-bottom:12px}
+.legend{display:inline-block;background:linear-gradient(90deg,#175c98,#faf9ee,#bd461b);width:100px;height:10px}
+#metrics{font-size:13px}a{color:#146451}summary{cursor:pointer;font-weight:600}footer{padding:8px 0 22px}strong{color:#183b35}
+@media(max-width:800px){main{padding:10px}.plans,.cards{grid-template-columns:1fr 1fr}.plans article:first-child{grid-column:1/-1}canvas{height:180px}article,section{padding:10px}}
+</style></head><body><main>
+<header><div><small>SOLIDGROUND &nbsp; / &nbsp; QUALITY REVIEW</small><h1>Terrain fidelity</h1></div><span id="status">Loading measurements…</span></header>
+<p>Source grid vs. reconstructed surface · Site-form review only · Revit measurements reported separately</p>
+<div class="cards" id="cards"></div>
+<section><div class="row"><h2 id="heading">Choose a case</h2><span id="delta"></span></div>
+<div class="plans"><article><h2>Source elevation</h2><canvas></canvas><small id="range"></small></article>
+<article><h2>Baseline error</h2><canvas></canvas><small id="old"></small></article>
+<article><h2>Current error</h2><canvas></canvas><small id="now"></small></article></div>
+<div class="row"><span id="scale"></span><small>Magenta = uncovered · Gray = missing · White = outside · Cross = largest error</small></div>
+<p id="metrics"></p><p id="probe">Move over a plan to inspect a cell. Grid north is up. Each cell spans one meter.</p></section>
+<section><h2>Case review</h2>
+<nav><label>Drafting <select id="draft"><option>Open</option><option>Revise</option><option>Accepted</option></select></label>
+<label>Information <select id="info"><option>Open</option><option>Revise</option><option>Accepted</option></select></label>
+<label>Accuracy <select id="accuracy"><option>Open</option><option>Revise</option><option>Accepted</option></select></label>
+<input id="note" style="flex:1;min-width:160px" placeholder="What should change?" aria-label="Review note"><button id="save">Save review</button></nav>
+<small id="saved">Reviews are local to this browser and case. Export the filtered table to keep a copy.</small></section>
+<section><nav id="controls"><select id="group" aria-label="Dataset"><option>All sources</option><option>NPS tract</option><option>Synthetic</option><option>Reference</option></select>
+<select id="mode" aria-label="Method"><option>Terrain</option><option>Uniform</option><option>Control</option><option>All methods</option></select>
+<select id="budget" aria-label="Point budget"><option value="">All budgets</option></select>
+<input id="search" type="search" placeholder="Find a state or case" aria-label="Filter by name">
+<select id="sort" aria-label="Sort order"><option>Largest error</option><option>Most gaps</option><option>Case name</option><option>Largest regression</option></select>
+<button id="download">Save CSV</button></nav>
+<p id="count"></p><div class="scroll"><table><thead><tr><th>Case</th><th>Method</th><th>Points / cap</th><th>Compared</th><th>Gaps</th><th>Before cm</th><th>Max cm</th><th>RMS cm</th><th>P95 cm</th><th>Bias cm</th><th>Edge cm</th><th>Interior cm</th><th>Selection ms</th></tr></thead><tbody></tbody></table></div></section>
+<section><h2>Revit 2027 &middot; Native surface checks</h2>
+<p>Disposable models &middot; Highest face at each cell center, measured again after reopening. Full uses every valid point.</p>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Points</th><th>Measured</th><th>Gaps</th><th>Unsupported</th><th>Max cm</th><th>RMS cm</th><th>Reopen &Delta; cm</th><th>Undo</th></tr></thead><tbody id="nativeRows"></tbody></table></div>
+<p id="nativeStatus">Awaiting local verification data.</p></section>
+<section><h2>Review still open</h2><p id="pending"></p>
+<p>Drafting review remains open. Check boundary legibility, missing areas, elevation labels and whether source limitations are clear. Native tests cover geometry, not the ribbon or sheet styling.</p>
+<details><summary>How to read the evidence</summary>
+<p>Terrain = curvature-aware. Control = every valid cell. Errors measure a Delaunay reconstruction at source cell centers. Positive bias means high. P95 is the nearest-rank absolute error. Edge cells touch missing land or the grid boundary on a side. Uncovered cells have no accepted triangle and are excluded from error statistics. A zero over measured cells cannot certify a gap.</p>
+<p>USGS 3DEP dynamic elevation and National Park Service Land Resources Division federal fee tracts. One compact single-ring sample per eligible state or district. This sample does not represent all properties. LowPS is mosaic pixel-size metadata. A one-meter output grid does not establish native resolution or ground accuracy. Canopy, sparse ground returns and interpolation can hide real terrain.</p>
+<p>Each completed row checks repeat export bytes, file integrity and independently reconstructed XYZ. Selection times are local observations, not controlled speed tests. Source and error images use the same grid. These are diagnostic plans, not Revit drawings or surveys.</p></details></section>
+<footer><a href="https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer">USGS 3DEP</a> · <a href="https://services1.arcgis.com/fBc8EJBxQRMcHlei/arcgis/rest/services/NPS_Land_Resources_Division_Boundary_and_Tract_Data_Service/FeatureServer/1">NPS tract data</a></footer>
+</main><script>
+const $=s=>document.querySelector(s),db={baseline:{},current:{}},fmt=v=>v==null?'—':(v*100).toFixed(2),list=v=>v.toLocaleString('en-US');
+let choice='',rows=[],prior=new Map(),last='',current=[];
+const reviewFields=['draft','info','accuracy','note'];
+function review(row){
+ try{return JSON.parse(localStorage.getItem('terrain:'+row.detail+':'+row.digest))||{}}catch{return {}}
+}
+$('#save').onclick=()=>{
+ const row=rows.find(r=>r.detail===choice);if(!row)return;
+ const values=Object.fromEntries(reviewFields.map(k=>[k,$('#'+k).value]));
+ try{localStorage.setItem('terrain:'+row.detail+':'+row.digest,JSON.stringify(values));$('#saved').textContent='Saved for '+row.name+' in this browser. Export CSV to keep a copy.'}
+ catch{$('#saved').textContent='Storage unavailable. Copy your note before switching cases.'}
+};
+function receive(run,key,value){if(key==='results'&&!window.embedded&&db[run].results!==undefined){
+ const previous=new Map(db[run].results.map(r=>[r.detail,r]));
+ for(const row of value)if(previous.get(row.detail)?.digest!==row.digest){delete db[run][row.detail];delete db[run][row.key]}
+ }
+ db[run][key]=value;if(key==='results')refresh();else draw()}
+function load(run,key){if(window.embedded)return;const s=document.createElement('script');s.src=run+'/'+key+'.js?'+Date.now();s.onload=s.onerror=()=>s.remove();document.head.append(s)}
+function refresh(){
+ const base=db.baseline.results||[];current=db.current.results||[];prior=new Map(base.map(r=>[r.detail,r]));
+ const hash=JSON.stringify([base,current,window.native]);if(hash===last)return;last=hash;
+ const data=current.length?current:base;
+ const tr=data.filter(r=>r.group==='NPS tract'&&r.mode==='Terrain');
+ const gaps=tr.reduce((a,r)=>a+r.gaps,0),better=tr.filter(r=>r.max<prior.get(r.detail)?.max&&r.gaps<=prior.get(r.detail)?.gaps).length;
+ $('#status').textContent=(current.length?'Current · ':'Baseline · ')+data.length+' runs with repeat checks';
+ $('#cards').innerHTML=[['Federal tracts tested',tr.length],['Tracts with lower max',current.length?better:'—'],['Uncovered tract cells',list(gaps)],['Native models checked',(window.native||[]).length+' / 6']].map(([t,v])=>'<article><small>'+t+'</small><b>'+v+'</b></article>').join('');
+ const b=$('#budget'),val=b.value;b.length=1;for(const n of [...new Set(data.filter(r=>r.mode!=='Control').map(r=>r.budget))].sort((a,b)=>a-b))b.add(new Option(list(n)+' points',n));b.value=val;
+ $('#pending').textContent=window.availability||'Only completed cases are counted. See source notes below.';
+ const models=window.native||[];
+ $('#nativeRows').innerHTML=models.map(m=>'<tr><td>'+({Rollingslope:'Rolling slope',Concave:'Concave',Missingdata:'Missing data'}[m.key])+'</td><td>'+(m.budget===4032?'Full':list(m.budget))+'</td><td>'+list(m.measured)+'</td>'+[m.missing,m.unsupported].map(n=>'<td class="'+(n?'bad':'good')+'">'+n+'</td>').join('')+[m.max,m.rms,m.change].map(n=>'<td>'+(n*100).toFixed(4)+'</td>').join('')+'<td>'+(m.undo?'Removed':'Check')+'</td></tr>').join('');
+ if(models.length)$('#nativeStatus').textContent=window.nativeNote||'Unsupported means the model shows a surface outside the valid grid.';
+ filter()
+}
+function filter(){
+ const data=current.length?current:db.baseline.results||[];
+ rows=data.filter(r=>($('#group').selectedIndex===0||$('#group').value===r.group)&&($('#mode').selectedIndex===3||$('#mode').value===r.mode)&&(!$('#budget').value||r.budget===$('#budget').value)&&r.name.toLowerCase().includes($('#search').value.toLowerCase()));
+ const diff=r=>r.max-(prior.get(r.detail)?.max??r.max);
+ rows.sort((a,b)=>[b.max-a.max,b.gaps-a.gaps,a.name.localeCompare(b.name),diff(b)-diff(a)][$('#sort').selectedIndex]||a.budget-b.budget);
+ $('#count').textContent=rows.length+' rows · Select a row to compare plans. Terrain and uniform use the same point caps.';
+ $('tbody').innerHTML=rows.map((r,i)=>{let p=prior.get(r.detail);return '<tr data-id="'+i+'"><td><button>'+r.name+'</button></td><td>'+r.mode+'</td><td>'+list(r.points)+' / '+list(r.budget)+'</td><td>'+list(r.compared)+'</td><td class="'+(r.gaps?'bad':'')+'">'+r.gaps+'</td><td>'+fmt(p?.max)+'</td><td class="'+(p&&r.max>p.max?'bad':p&&r.max<p.max?'good':'')+'">'+fmt(r.max)+'</td>'+[r.rms,r.p95,r.bias,r.edgeMax,r.innerMax].map(v=>'<td>'+fmt(v)+'</td>').join('')+'<td>'+r.ms.toFixed(1)+'</td></tr>'}).join('');
+ document.querySelectorAll('tr[data-id]').forEach(tr=>tr.onclick=()=>pick(rows[tr.dataset.id]));
+ pick(rows.find(r=>r.detail===choice)||rows[0])
+}
+function pick(r){
+ $('.plans').parentNode.hidden=$('#save').closest('section').hidden=!r;if(!r)return;
+ if(choice!==r.detail){const saved=review(r);for(const k of reviewFields)$('#'+k).value=saved[k]??(k==='note'?'':'Open');
+ $('#saved').textContent='Review for '+r.name+' / '+r.mode+' / '+list(r.budget)+' points. Save before switching cases.'}
+ choice=r.detail;
+ document.querySelectorAll('tr[data-id]').forEach(tr=>tr.classList.toggle('pick',rows[tr.dataset.id]===r));
+ $('#heading').textContent=r.name+' · '+r.mode+' · '+list(r.budget)+' points';
+ $('#metrics').textContent=(r.lowPs?'USGS LowPS '+r.lowPs.toFixed(2)+ ' \u00b7 ':'')+list(r.valid)+' valid · '+r.missing+' missing · '+list(r.excluded)+' excluded · '+r.edgeGaps+' edge gaps · '+r.innerGaps+' interior gaps'+(r.worst?' · Worst at row '+r.worst.Row+', column '+r.worst.Column+' (zero-based)':'');
+ const p=prior.get(choice);$('#delta').textContent=current.length&&p?'Max '+fmt(p.max)+' → '+fmt(r.max)+' cm · Gaps '+p.gaps+' → '+r.gaps:'Baseline only';
+ const active=current.length?'current':'baseline';
+ for(const [run,key] of [[active,r.key],['baseline',choice],[active,choice]])if(!db[run][key])load(run,key);draw()
+}
+function draw(){
+ const r=rows.find(t=>t.detail===choice);if(!r)return;
+ const a=current.length?db.current:db.baseline,g=a[r.key],p=prior.get(choice),before=db.baseline[choice]?.errors,after=current.length?a[choice]?.errors:null;
+ const scale=Math.max(.001,p?.max||0,r.max||0);
+ $('#scale').innerHTML='−'+fmt(scale)+' <i class="legend"></i> +'+fmt(scale)+' cm';
+ $('#old').textContent=p?fmt(p.max)+' cm max · '+p.gaps+' gaps':'Awaiting baseline';
+ $('#now').textContent=current.length?fmt(r.max)+' cm max · '+r.gaps+' gaps':'Awaiting current run';
+ const canvases=document.querySelectorAll('canvas');
+ canvases.forEach((c,k)=>{
+ c.width=Math.round(c.clientWidth*2);c.height=Math.round(c.clientHeight*2);const ctx=c.getContext('2d');
+ c.onpointermove=null;if(!g||k===1&&!before||k===2&&!after)return;
+ const {w,h,source}=g,valid=source.filter(v=>v!=null),lo=Math.min(...valid),hi=Math.max(...valid),s=Math.min(c.width/w,c.height/h),x=(c.width-w*s)/2,y=(c.height-h*s)/2;
+ $('#range').textContent=lo.toFixed(2)+' – '+hi.toFixed(2)+' m · '+w+' × '+h+' m';
+ const values=[source,before,after][k];
+ for(let i=0;i<source.length;i++){
+ const v=values[i],u=k?Math.min(1,Math.abs(v)/scale):(v-lo)/(hi-lo||1);
+ const color=k?(v<0?[23,92,152]:[189,70,27]):[20,90,74];
+ ctx.fillStyle=source[i]==null?(g.mask?.[i]===1||r.name==='Missing data'?'#949f9b':'white'):v==null?'#e000ad':'rgb('+color.map((n,j)=>Math.round([250,249,238][j]*(1-u)+n*u)).join(',')+')';
+ ctx.fillRect(x+i%w*s,y+Math.floor(i/w)*s,s+.35,s+.35)
+ }
+ for(const ring of g.outlines||[]){ctx.beginPath();for(const [cx,cy] of ring)ctx.lineTo(x+cx*s,y+cy*s);ctx.strokeStyle='#102923';ctx.lineWidth=2;ctx.stroke()}
+ const m=k===1?p:r;if(k&&m?.worst&&m.max>0){const cx=x+(m.worst.Column+.5)*s,cy=y+(m.worst.Row+.5)*s;ctx.beginPath();ctx.moveTo(cx-10,cy);ctx.lineTo(cx+10,cy);ctx.moveTo(cx,cy-10);ctx.lineTo(cx,cy+10);ctx.strokeStyle='#111';ctx.lineWidth=3;ctx.stroke()}
+ c.onpointermove=e=>{let col=Math.floor((e.offsetX*2-x)/s),row=Math.floor((e.offsetY*2-y)/s),i=row*w+col;if(col<0||col>=w||row<0||row>=h)return;$('#probe').textContent='Row '+row+' · Column '+col+' · '+(source[i]==null?'Outside valid data':'Source '+source[i].toFixed(3)+' m · Before '+fmt(before?.[i])+' cm · Current '+fmt(after?.[i])+' cm')}
+ })
+}
+document.querySelectorAll('#controls select,#controls input').forEach(c=>c.oninput=filter);
+$('#download').onclick=()=>{const keys=['name','group','mode','budget','points','valid','missing','excluded','compared','gaps','max','rms','p95','bias','edgeMax','innerMax','ms','digest'];let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([[[...keys,...reviewFields].join(','),...rows.map(r=>{const v=review(r);return [...keys.map(k=>r[k]),...reviewFields.map(k=>'"'+(v[k]||'').replaceAll('"','""')+'"')].join(',')})].join('\n')],{type:'text/csv'}));a.download='terrain-meters.csv';a.click();URL.revokeObjectURL(a.href)};
+window.onresize=draw;
+function poll(){
+ load('baseline','results');load('current','results');
+ const s=document.createElement('script');s.src='native.js?'+Date.now();s.onload=()=>{s.remove();refresh()};s.onerror=()=>s.remove();document.head.append(s)
+}
+</script><script id="boot">poll();setInterval(poll,15000)</script></body></html>

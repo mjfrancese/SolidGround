@@ -1,5 +1,6 @@
 using NetTopologySuite.Geometries;
 using SolidGround.Core.Aois;
+using SolidGround.Core.Clipping;
 using SolidGround.Core.Geometry;
 using SolidGround.Core.Terrain;
 using SolidGround.Core.Transformations;
@@ -18,6 +19,46 @@ namespace SolidGround.Core.Exports;
 /// </summary>
 public static class LocalBoundaryFactory
 {
+    /// <summary>Cut missing source cells out of the terrain only. Keep the exact clip outline
+    /// for cells excluded by the AOI. The legal parcel remains independent.</summary>
+    public static LocalBoundary FromTerrain(ElevationGrid source, GridClipResult? clip, LocalCoordinateFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(frame);
+        ElevationGrid grid = clip?.Grid ?? source;
+        PlanarEnvelope bounds = grid.GetCornerEnvelope();
+        GeometryFactory factory = GeometryInterop.Services.CreateGeometryFactory();
+        List<NetTopologySuite.Geometries.Geometry> gaps = [];
+        bool Missing(int r, int c) => clip is null
+            ? grid.GetElevation(r, c) is null
+            : clip.GetCellStatus(r, c) == GridCellStatus.SourceNoData;
+
+        // Shared lattice edges let neighboring runs meet exactly in projected coordinates.
+        for (int row = 0; row < grid.RowCount; row++)
+        {
+            int y = grid.RowOrder == GridRowOrder.NorthToSouth ? grid.RowCount - row - 1 : row;
+            for (int col = 0; col < grid.ColumnCount; col++)
+            {
+                if (!Missing(row, col)) continue;
+                int start = col;
+                while (col + 1 < grid.ColumnCount && Missing(row, col + 1)) col++;
+                gaps.Add(factory.ToGeometry(new Envelope(
+                    bounds.MinX + start * grid.CellSizeX, bounds.MinX + (col + 1) * grid.CellSizeX,
+                    bounds.MinY + y * grid.CellSizeY, bounds.MinY + (y + 1) * grid.CellSizeY)));
+            }
+        }
+
+        if (gaps.Count == 0)
+        {
+            return clip is null ? FromGridEnvelope(grid, frame) : FromPolygonalRegion(clip.EffectiveRegion, frame);
+        }
+
+        var profile = clip?.EffectiveRegion.Geometry ?? factory.ToGeometry(
+            new Envelope(bounds.MinX, bounds.MaxX, bounds.MinY, bounds.MaxY));
+        var supported = profile.Difference(NetTopologySuite.Operation.Union.UnaryUnionOp.Union(gaps));
+        return FromPolygonalRegion(PolygonalRegion.FromGeometry(supported, grid.HorizontalReference), frame);
+    }
+
     /// <summary>
     /// Projects <paramref name="region"/>'s polygons into <paramref name="frame"/>'s horizontal axes. Every
     /// shell/hole ring <paramref name="region"/> carries (<see cref="PolygonRings.Shell"/> and

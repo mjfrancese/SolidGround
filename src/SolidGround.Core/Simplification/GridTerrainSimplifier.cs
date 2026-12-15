@@ -1,3 +1,4 @@
+using SolidGround.Core.Accuracy;
 using SolidGround.Core.Geometry;
 using SolidGround.Core.Terrain;
 
@@ -25,8 +26,7 @@ public sealed class TerrainSimplificationException : InvalidOperationException
 /// The first concrete <see cref="ITerrainSimplifier"/>. Accepts only <see cref="ElevationGrid"/> because
 /// structural classification and curvature scoring need raster adjacency. Implements
 /// <see cref="SimplificationMethod.CurvatureAware"/> (terrain-aware, the request default) and
-/// <see cref="SimplificationMethod.UniformSampler"/> (a labeled comparison baseline that never protects
-/// structure). Rejects <see cref="SimplificationMethod.TinError"/>. Stateless aside from its configured
+/// <see cref="SimplificationMethod.UniformSampler"/> (a labeled comparison baseline that ignores elevation). Rejects <see cref="SimplificationMethod.TinError"/>. Stateless aside from its configured
 /// coverage-floor fraction; safe to reuse concurrently across calls.
 /// </summary>
 public sealed class GridTerrainSimplifier : ITerrainSimplifier
@@ -205,6 +205,12 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
                     .OrderBy(item => item.rank)
                     .Take(coverageReserve)
                     .Select(item => item.candidate));
+
+                if (curvatureAllotment > 1)
+                {
+                    curvatureSelected = Refine(grid, retainedStructural, coverageSelected, sortedByCurvature,
+                        curvatureSelected, cancellationToken);
+                }
             }
         }
 
@@ -229,9 +235,57 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
         return new SimplificationResult(candidates.Count, samples, request, diagnostics);
     }
 
+    // Preserve the boundary and spatial reserve. Compare the original selection with a
+    // reconstruction that spends part of the curvature allocation on measured residuals.
+    private static List<Candidate> Refine(ElevationGrid grid, List<Candidate> boundary,
+        List<Candidate> coverage, List<Candidate> ranked, List<Candidate> original, CancellationToken token)
+    {
+        TerrainErrorReport Score(List<Candidate> interior)
+        {
+            token.ThrowIfCancellationRequested();
+            return TerrainErrorAnalyzer.Analyze(grid,
+                boundary.Concat(coverage).Concat(interior).Select(c => ToSample(grid, c)), grid.VerticalReference.Unit);
+        }
+
+        var baseline = Score(original);
+        if (baseline.MaximumAbsoluteResidual == 0 && baseline.UncoveredCellCount == 0) return original;
+
+        List<Candidate> refined = [.. original.Take(original.Count / 3)];
+        HashSet<Candidate> taken = [.. coverage, .. refined];
+        while (refined.Count < original.Count)
+        {
+            var seed = Score(refined);
+            int remaining = original.Count - refined.Count;
+            int batch = remaining <= 32 ? remaining : (remaining * 2 / 3);
+            double[,] error = new double[grid.RowCount, grid.ColumnCount];
+            foreach (var m in seed.Measurements) error[m.Row, m.Column] = Math.Abs(m.SignedResidual);
+            // Stable ordering preserves curvature priority on equal residuals.
+            // Separate additions in each batch. Adjacent errors often belong to the
+            // same triangle and may disappear when its highest-error cell is inserted.
+            var blocked = new bool[grid.RowCount, grid.ColumnCount];
+            foreach (Candidate c in ranked.Where(c => !taken.Contains(c)).OrderByDescending(c => error[c.Row, c.Column]))
+            {
+                if (blocked[c.Row, c.Column]) continue;
+                refined.Add(c);
+                taken.Add(c);
+                if (--batch == 0) break;
+                // Only nonstructural cells participate, so every neighbor is in bounds.
+                for (int row = c.Row - 1; row <= c.Row + 1; row++)
+                    for (int column = c.Column - 1; column <= c.Column + 1; column++)
+                        blocked[row, column] = true;
+            }
+        }
+
+        var candidate = Score(refined);
+        if (candidate.UncoveredCellCount != baseline.UncoveredCellCount)
+            return candidate.UncoveredCellCount < baseline.UncoveredCellCount ? refined : original;
+        return candidate.MaximumAbsoluteResidual <= baseline.MaximumAbsoluteResidual
+            && candidate.RootMeanSquareResidual <= baseline.RootMeanSquareResidual ? refined : original;
+    }
+
     /// <summary>
     /// Sample both axes of complete rectangles including their endpoints when four corners fit.
-    /// Otherwise use row-major buckets over valid cells. Neither strategy ranks terrain features.
+    /// On masks, keep the rim when it fits and spread remaining points in spatial order. Neither strategy ranks terrain features.
     /// </summary>
     private static SimplificationResult SimplifyUniform(ElevationGrid grid, SimplificationRequest request)
     {
@@ -266,11 +320,20 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
         }
         else
         {
-            retained = new List<Candidate>(pointBudget);
-            for (int i = 0; i < pointBudget; i++)
+            // A clipped grid cannot use rectangular endpoint sampling. Keep its rim when
+            // feasible and distribute the rest uniformly without considering elevations.
+            retained = [];
+            if (noDataOrExcludedCellCount > 0)
             {
-                int index = (int)(((long)i * candidateCount) / pointBudget);
-                retained.Add(candidates[index]);
+                retained.AddRange(candidates.Where(c => CountMissingNeighbors(grid, c.Row, c.Column) > 0));
+                if (retained.Count > pointBudget) retained.Clear();
+            }
+            var pool = retained.Count == 0 ? candidates : candidates.Except(retained).OrderBy(c => SpatialKey(c.Row, c.Column)).ToList();
+            int slots = pointBudget - retained.Count;
+            for (int i = 0; i < slots; i++)
+            {
+                int index = (int)(((long)i * pool.Count) / slots);
+                retained.Add(pool[index]);
             }
         }
 
@@ -288,6 +351,19 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
 
         List<TerrainSample> samples = [.. retained.Select(candidate => ToSample(grid, candidate))];
         return new SimplificationResult(candidates.Count, samples, request, diagnostics);
+    }
+
+    // Interleave coordinate bits so buckets follow two-dimensional neighborhoods
+    // instead of repeatedly sampling the same columns of equal-length rows.
+    private static ulong SpatialKey(int row, int column)
+    {
+        ulong key = 0;
+        for (int bit = 0; bit < 31; bit++)
+        {
+            key |= ((ulong)(column >> bit) & 1) << (2 * bit);
+            key |= ((ulong)(row >> bit) & 1) << (2 * bit + 1);
+        }
+        return key;
     }
 
     /// <summary>

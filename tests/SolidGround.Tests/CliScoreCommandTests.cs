@@ -22,6 +22,8 @@ public sealed class CliScoreCommandTests
             Assert.Equal(CliExitCodes.Success, code);
             Assert.Equal(string.Empty, stderr);
             Assert.Contains("maximum absolute vertical residual", stdout, StringComparison.Ordinal);
+            Assert.Contains("absolute P95", stdout, StringComparison.Ordinal);
+            Assert.Contains("zero-based row", stdout, StringComparison.Ordinal);
             Assert.Contains("vertical datum aligned", stdout, StringComparison.Ordinal);
         }
         finally { Directory.Delete(directory.FullName, true); }

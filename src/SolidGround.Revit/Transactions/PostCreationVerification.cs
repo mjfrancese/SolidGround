@@ -112,7 +112,9 @@ internal static class PostCreationVerification
                 "The created toposolid's slab shape editor was disabled, so SolidGround cannot verify every supplied terrain vertex. The change was undone.");
         }
 
-        int vertexCount = editor.SlabShapeVertices.Size;
+        // Read the native collection once for this verification pass. No model edits occur in the loop.
+        SlabShapeVertexArray vertices = editor.SlabShapeVertices;
+        int vertexCount = vertices.Size;
         if (vertexCount < points.Count)
         {
             return new VerificationResult(false, DescribeVertexShortfall(vertexCount, points.Count, nativeToposolidMaxPointThreshold));
@@ -122,7 +124,7 @@ internal static class PostCreationVerification
         Coordinate3D[] actualVertices = new Coordinate3D[vertexCount];
         for (int index = 0; index < vertexCount; index++)
         {
-            XYZ position = editor.SlabShapeVertices.get_Item(index).Position;
+            XYZ position = vertices.get_Item(index).Position;
             actualVertices[index] = new Coordinate3D(position.X, position.Y, position.Z);
         }
 

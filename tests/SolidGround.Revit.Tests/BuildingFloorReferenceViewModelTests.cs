@@ -126,6 +126,8 @@ public sealed class BuildingFloorReferenceViewModelTests
         Assert.Equal("0", viewModel.MeasuredRiseText);
         Assert.Equal(originalPoint, viewModel.SelectedPoint);
         Assert.NotNull(viewModel.SelectedSample);
+        Assert.Contains("Source-grid ground height", viewModel.SelectedSampleHeight, StringComparison.Ordinal);
+        Assert.Contains("simplified surface may differ", viewModel.SelectedSampleHeight, StringComparison.Ordinal);
         Assert.True(viewModel.IsConfirmed);
     }
 

@@ -2,6 +2,7 @@ using NetTopologySuite;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.IO;
 using SolidGround.Core.Aois;
+using SolidGround.Core.Clipping;
 using SolidGround.Core.Exports;
 using SolidGround.Core.Geometry;
 using SolidGround.Core.Metadata;
@@ -19,6 +20,32 @@ namespace SolidGround.Tests;
 /// </summary>
 public sealed class LocalBoundaryFactoryTests
 {
+    [Theory]
+    [InlineData(GridRowOrder.NorthToSouth, 3.5)]
+    [InlineData(GridRowOrder.SouthToNorth, 1.5)]
+    public void TerrainOmitsMissingCellsIncludingAnEdgeWithoutChangingLegalRings(GridRowOrder order, double y)
+    {
+        double?[,] values = BuildGrid(new Coordinate2D(0, 0), 1, 5, 6).ToArray();
+        values[1, 2] = values[1, 3] = values[2, 2] = values[1, 0] = null;
+        ElevationGrid grid = new(ProjectedReference(), VerticalReference(), new Coordinate2D(0, 0), 1, 1,
+            GridAnchorConvention.LowerLeftCorner, order, values);
+        PolygonalRegion legal = RegionFromWkt("POLYGON ((0 0, 5.2 0, 5.2 5, 0 5, 0 0))");
+        GridClipResult clip = GridClipper.Clip(grid, ClipRegion.FromRegion(legal, new LinearDistance(0, LengthUnit.Meter)),
+            new GridClipOptions { CropToRegionEnvelope = false });
+        foreach (GridClipResult? mask in new GridClipResult?[] { null, clip })
+        {
+            LocalBoundary terrain = LocalBoundaryFactory.FromTerrain(grid, mask, IdentityFrame());
+            Assert.Single(Assert.Single(terrain.Polygons).Holes);
+            Assert.False(terrain.ContainsWithTolerance(new LocalCoordinate2D(0.5, y), 0));
+            Assert.False(terrain.ContainsWithTolerance(new LocalCoordinate2D(3.5, y), 0));
+            Assert.True(terrain.ContainsWithTolerance(new LocalCoordinate2D(3.5, 2.5), 0));
+            Assert.True(terrain.ContainsWithTolerance(new LocalCoordinate2D(5.1, y), 0));
+            Assert.Equal(mask is null, terrain.ContainsWithTolerance(new LocalCoordinate2D(5.3, y), 0));
+        }
+        Assert.Equal(0, legal.HoleCount);
+        Assert.Equal(26, legal.Area);
+    }
+
     [Fact]
     public void FromPolygonalRegionProducesOneLocalBoundaryPolygonPerSourcePolygon()
     {

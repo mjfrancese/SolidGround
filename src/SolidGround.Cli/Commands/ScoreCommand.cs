@@ -71,6 +71,11 @@ internal static class ScoreCommand
         }
         host.StandardOutput.WriteLine($"score: maximum absolute vertical residual {report.MaximumAbsoluteResidual.ToString("R", CultureInfo.InvariantCulture)} {UnitText(report.Unit)}.");
         host.StandardOutput.WriteLine($"score: RMS vertical residual {report.RootMeanSquareResidual.ToString("R", CultureInfo.InvariantCulture)} {UnitText(report.Unit)}.");
+        host.StandardOutput.WriteLine(FormattableString.Invariant($"score: absolute P95 {report.AbsoluteP95:R}, signed mean (surface minus source) {report.MeanSignedResidual:R} {UnitText(report.Unit)}."));
+        if (report.WorstCell is { } worst)
+        {
+            host.StandardOutput.WriteLine(FormattableString.Invariant($"score: maximum at zero-based row {worst.Row}, column {worst.Column}."));
+        }
         host.StandardOutput.WriteLine($"score: compared {report.ComparedCellCount.ToString(CultureInfo.InvariantCulture)} reference cell(s); uncovered {report.UncoveredCellCount.ToString(CultureInfo.InvariantCulture)}.");
         foreach ((TerrainCoverageGapReason reason, int count) in report.UncoveredByReason.Where(pair => pair.Value > 0).OrderBy(pair => pair.Key))
         {

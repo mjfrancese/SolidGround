@@ -47,7 +47,7 @@ public sealed class ComparisonReferenceOptInTests
         using StringReader reader = new(File.ReadAllText(asc));
         ElevationGrid grid = AaiGridParser.Parse(reader, reference.Horizontal, new VerticalReference("NAVD88", LengthUnit.Meter));
         (int Budget, int Retained, double Max, double Rms)[] expected =
-        [(15000, 12099, 0d, 0d), (8000, 7615, 0.013635253906272737d, 0.0013126492280712805d), (4000, 3770, 0.05400828826122961d, 0.0074652241614992535d)];
+        [(15000, 12099, 0d, 0d), (8000, 8000, 0.0105133056640625d, 0.0008372157068374516d), (4000, 4000, 0.01616414388024623d, 0.002735274185361575d)];
         foreach ((int budget, int retained, double max, double rms) in expected)
         {
             SimplificationResult simplified = await new GridTerrainSimplifier().SimplifyAsync(grid, new SimplificationRequest(budget), TestContext.Current.CancellationToken);

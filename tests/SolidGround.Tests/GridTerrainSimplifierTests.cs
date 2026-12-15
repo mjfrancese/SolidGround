@@ -13,10 +13,10 @@ public sealed class GridTerrainSimplifierTests
     [Theory]
     [InlineData(SimplificationMethod.UniformSampler, 800, 0.030)]
     [InlineData(SimplificationMethod.UniformSampler, 1600, 0.016)]
-    [InlineData(SimplificationMethod.CurvatureAware, 800, 0.13)]
-    [InlineData(SimplificationMethod.CurvatureAware, 1600, 0.06)]
-    [InlineData(SimplificationMethod.CurvatureAware, 2400, 0.03)]
-    [InlineData(SimplificationMethod.CurvatureAware, 3200, 0.025)]
+    [InlineData(SimplificationMethod.CurvatureAware, 800, 0.029)]
+    [InlineData(SimplificationMethod.CurvatureAware, 1600, 0.013)]
+    [InlineData(SimplificationMethod.CurvatureAware, 2400, 0.005)]
+    [InlineData(SimplificationMethod.CurvatureAware, 3200, 0.003)]
     [InlineData(SimplificationMethod.UniformSampler, 4032, 0.0)]
     public async Task RollingSlopeCoversEveryCellAndLimitsInterpolationError(
         SimplificationMethod method, int budget, double maximumError)
@@ -33,6 +33,22 @@ public sealed class GridTerrainSimplifierTests
         Assert.Equal(0, report.UncoveredCellCount);
         Assert.Equal(4032, report.ComparedCellCount);
         Assert.InRange(report.MaximumAbsoluteResidual, 0d, maximumError);
+    }
+
+    [Theory]
+    [InlineData(SimplificationMethod.UniformSampler)]
+    [InlineData(SimplificationMethod.CurvatureAware)]
+    public async Task MaskedGridRetainsCoverageAroundMissingCells(SimplificationMethod method)
+    {
+        ElevationGrid grid = BuildGrid(32, 40, (r, c) =>
+            r is >= 10 and <= 15 && c is >= 11 and <= 16 ? null : r * 2d + c);
+        var result = await new GridTerrainSimplifier().SimplifyAsync(grid,
+            new SimplificationRequest(360, method), TestContext.Current.CancellationToken);
+        var report = TerrainErrorAnalyzer.Analyze(grid, result.RetainedSamples, LengthUnit.Meter);
+        Assert.Equal(360, result.RetainedPointCount);
+        Assert.Equal(1244, report.ComparedCellCount);
+        Assert.Equal(0, report.UncoveredCellCount);
+        Assert.Equal(0d, report.MaximumAbsoluteResidual, 10);
     }
 
     [Fact]

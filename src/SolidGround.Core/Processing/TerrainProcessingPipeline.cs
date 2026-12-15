@@ -1,3 +1,4 @@
+using SolidGround.Core.Accuracy;
 using SolidGround.Core.Aois;
 using SolidGround.Core.Clipping;
 using SolidGround.Core.Exports;
@@ -24,7 +25,8 @@ public sealed record TerrainProcessingOutcome(
     TerrainExportPayload Payload,
     GridClipResult? ClipResult,
     SimplificationDiagnostics? SimplificationDiagnostics,
-    TerrainExtentPlan? TerrainExtentPlan = null);
+    TerrainExtentPlan? TerrainExtentPlan = null,
+    string? FidelitySummary = null);
 
 /// <summary>
 /// Clips (optionally), snaps a local origin, simplifies, and assembles a self-describing export payload from
@@ -114,6 +116,13 @@ public static class TerrainProcessingPipeline
             sourceMetadata, wgs84ToGridTransform.Definition, verticalReference, referenceOrigins, localFrame, candidateGrid, simplification,
             addressParcel);
 
-        return new TerrainProcessingOutcome(payload, clipResult, simplification.Diagnostics, terrainExtentPlan);
+        cancellationToken.ThrowIfCancellationRequested();
+        var report = TerrainErrorAnalyzer.Analyze(candidateGrid, simplification.RetainedSamples, LengthUnit.Meter);
+        int missing = clipResult?.NoDataCellsInsideRegion ?? (candidateGrid.RowCount * candidateGrid.ColumnCount - simplification.OriginalPointCount);
+        string coverage = FormattableString.Invariant($"Source-grid reconstruction: {report.ComparedCellCount} measured, {report.UncoveredCellCount} uncovered, {missing} missing inside the area, {clipResult?.ExcludedCellCount ?? 0} excluded.");
+        string accuracy = report.WorstCell is { } worst
+            ? FormattableString.Invariant($"Maximum difference {report.MaximumAbsoluteResidual * 100:G4} cm at zero-based row {worst.Row}, column {worst.Column} of the processed grid. RMS {report.RootMeanSquareResidual * 100:G4} cm.")
+            : "No measurable surface. Elevation error is unknown.";
+        return new TerrainProcessingOutcome(payload, clipResult, simplification.Diagnostics, terrainExtentPlan, coverage + " " + accuracy);
     }
 }

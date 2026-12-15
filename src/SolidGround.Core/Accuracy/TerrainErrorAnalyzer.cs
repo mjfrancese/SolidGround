@@ -1,4 +1,5 @@
 using NetTopologySuite.Geometries;
+using NetTopologySuite.Geometries.Prepared;
 using NetTopologySuite.Index.Strtree;
 using NetTopologySuite.Operation.Union;
 using NetTopologySuite.Triangulate;
@@ -17,7 +18,16 @@ public sealed record TerrainErrorReport(
     int ComparedCellCount,
     int UncoveredCellCount,
     IReadOnlyDictionary<TerrainCoverageGapReason, int> UncoveredByReason,
-    LengthUnit Unit);
+    LengthUnit Unit)
+{
+    /// <summary>Measured cells only, in grid order. Positive values put the surface above the source.</summary>
+    public IReadOnlyList<CellResidual> Measurements { get; init; } = [];
+    public CellResidual? WorstCell { get; init; }
+    public double? AbsoluteP95 { get; init; }
+    public double? MeanSignedResidual { get; init; }
+}
+
+public readonly record struct CellResidual(int Row, int Column, double SignedResidual);
 
 public enum TerrainCoverageGapReason
 {
@@ -93,7 +103,7 @@ public static class TerrainErrorAnalyzer
         }
 
         Dictionary<CoordinateKey, Cell> cellsByCoordinate = BuildCells(grid, statuses, out SupportDomain support);
-        if (support.ValidDomain.IsEmpty)
+        if (support.ComponentDomains.Count == 0)
         {
             return new TerrainErrorReport(0d, 0d, 0, 0, Freeze(EmptyGaps()), reportUnit);
         }
@@ -114,7 +124,7 @@ public static class TerrainErrorAnalyzer
 
             bool validExactSample = cellsByCoordinate.TryGetValue(key, out Cell? cell) && cell.Status == GridCellStatus.Retained;
             if ((requireExactElevation && (!validExactSample || BitConverter.DoubleToInt64Bits(cell!.Elevation) != BitConverter.DoubleToInt64Bits(sample.Position.Elevation)))
-                || (!requireExactElevation && !support.ComponentDomains.Values.Any(domain => domain.Covers(support.ValidDomain.Factory.CreatePoint(normalized)))))
+                || (!requireExactElevation && !support.ComponentDomains.Values.Any(domain => domain.Covers(support.Factory.CreatePoint(normalized)))))
             {
                 throw new ArgumentException(
                     requireExactElevation
@@ -139,7 +149,9 @@ public static class TerrainErrorAnalyzer
         }
         triangleIndex.Build();
 
-        int compared = 0;
+        List<CellResidual> measurements = [];
+        CellResidual? worst = null;
+        double sum = 0d;
         int uncovered = 0;
         double maxResidual = 0d;
         double sumSquares = 0d;
@@ -154,7 +166,7 @@ public static class TerrainErrorAnalyzer
                 }
 
                 Coordinate2D center = grid.GetCellCenter(row, column);
-                Point point = support.ValidDomain.Factory.CreatePoint(new Coordinate(center.X, center.Y));
+                Point point = support.Factory.CreatePoint(new Coordinate(center.X, center.Y));
                 List<Triangle> candidates = triangleIndex.Query(point.EnvelopeInternal).OrderBy(t => t.Id).ToList();
                 Triangle? triangle = candidates.FirstOrDefault(candidate => candidate.Eligible && candidate.Geometry.Covers(point));
                 if (triangle is null)
@@ -167,25 +179,36 @@ public static class TerrainErrorAnalyzer
 
                 double actual = grid.GetElevation(row, column)!.Value;
                 double interpolated = BarycentricElevation(triangle, center.X, center.Y);
-                double residual = Math.Abs(LengthConverter.Convert(actual - interpolated, grid.VerticalReference.Unit, reportUnit));
+                double signed = LengthConverter.Convert(interpolated - actual, grid.VerticalReference.Unit, reportUnit);
+                CellResidual cell = new(row, column, signed);
+                measurements.Add(cell);
+                sum += signed;
+                double residual = Math.Abs(signed);
+                if (worst is null || residual > maxResidual) worst = cell;
                 maxResidual = Math.Max(maxResidual, residual);
                 sumSquares += residual * residual;
-                compared++;
             }
         }
 
+        int compared = measurements.Count;
+        double[] absolute = [.. measurements.Select(m => Math.Abs(m.SignedResidual)).Order()];
         return new TerrainErrorReport(
             maxResidual,
             compared == 0 ? 0d : Math.Sqrt(sumSquares / compared),
             compared,
             uncovered,
             Freeze(gaps),
-            reportUnit);
+            reportUnit)
+        {
+            Measurements = measurements.AsReadOnly(),
+            WorstCell = worst,
+            AbsoluteP95 = compared == 0 ? null : absolute[(int)Math.Ceiling(0.95d * compared) - 1],
+            MeanSignedResidual = compared == 0 ? null : sum / compared,
+        };
     }
 
     private static Dictionary<CoordinateKey, Cell> BuildCells(ElevationGrid grid, GridCellStatus[,] statuses, out SupportDomain support)
     {
-        List<Polygon> validFootprints = [];
         Dictionary<int, List<Polygon>> footprintsByComponent = [];
         Dictionary<CoordinateKey, Cell> cells = [];
         int component = 0;
@@ -208,27 +231,30 @@ public static class TerrainErrorAnalyzer
             {
                 Coordinate2D center = grid.GetCellCenter(row, column);
                 double elevation = grid.GetElevation(row, column) ?? 0d;
-                Polygon? footprint = null;
                 if (statuses[row, column] == GridCellStatus.Retained)
                 {
-                    footprint = CellFootprint(factory, center, grid.CellSizeX, grid.CellSizeY);
-                    validFootprints.Add(footprint);
-                    if (!footprintsByComponent.TryGetValue(components[row, column], out List<Polygon>? componentFootprints))
+                    // Union a contiguous strip once rather than overlaying every shared cell edge.
+                    if (column == 0 || statuses[row, column - 1] != GridCellStatus.Retained)
                     {
-                        componentFootprints = [];
-                        footprintsByComponent.Add(components[row, column], componentFootprints);
+                        int last = column;
+                        while (last + 1 < grid.ColumnCount && statuses[row, last + 1] == GridCellStatus.Retained) last++;
+                        Coordinate2D end = grid.GetCellCenter(row, last);
+                        if (!footprintsByComponent.TryGetValue(components[row, column], out List<Polygon>? componentFootprints))
+                        {
+                            componentFootprints = [];
+                            footprintsByComponent.Add(components[row, column], componentFootprints);
+                        }
+                        componentFootprints.Add(CellFootprint(factory, center, end, grid.CellSizeX, grid.CellSizeY));
                     }
-                    componentFootprints.Add(footprint);
                 }
-                Cell cell = new(statuses[row, column], elevation, components[row, column], footprint);
+                Cell cell = new(statuses[row, column], elevation, components[row, column]);
                 cells.Add(new CoordinateKey(center.X, center.Y), cell);
             }
         }
-        NtsGeometry validDomain = validFootprints.Count == 0 ? factory.CreatePolygon() : UnaryUnionOp.Union(validFootprints);
         Dictionary<int, NtsGeometry> componentDomains = footprintsByComponent.ToDictionary(
             pair => pair.Key,
             pair => (NtsGeometry)UnaryUnionOp.Union(pair.Value));
-        support = new SupportDomain(validDomain, componentDomains);
+        support = new SupportDomain(factory, componentDomains);
         return cells;
     }
 
@@ -259,13 +285,13 @@ public static class TerrainErrorAnalyzer
         }
     }
 
-    private static Polygon CellFootprint(GeometryFactory factory, Coordinate2D center, double sizeX, double sizeY)
+    private static Polygon CellFootprint(GeometryFactory factory, Coordinate2D center, Coordinate2D end, double sizeX, double sizeY)
     {
         double halfX = sizeX / 2d;
         double halfY = sizeY / 2d;
         return factory.CreatePolygon([
-            new Coordinate(center.X - halfX, center.Y - halfY), new Coordinate(center.X + halfX, center.Y - halfY),
-            new Coordinate(center.X + halfX, center.Y + halfY), new Coordinate(center.X - halfX, center.Y + halfY),
+            new Coordinate(center.X - halfX, center.Y - halfY), new Coordinate(end.X + halfX, center.Y - halfY),
+            new Coordinate(end.X + halfX, center.Y + halfY), new Coordinate(center.X - halfX, center.Y + halfY),
             new Coordinate(center.X - halfX, center.Y - halfY),
         ]);
     }
@@ -278,8 +304,9 @@ public static class TerrainErrorAnalyzer
         bool requireExactElevation)
     {
         DelaunayTriangulationBuilder builder = new();
-        builder.SetSites(support.ValidDomain.Factory.CreateMultiPointFromCoords([.. sites]));
-        NtsGeometry trianglesGeometry = builder.GetTriangles(support.ValidDomain.Factory);
+        builder.SetSites(support.Factory.CreateMultiPointFromCoords([.. sites]));
+        NtsGeometry trianglesGeometry = builder.GetTriangles(support.Factory);
+        var prepared = support.ComponentDomains.ToDictionary(pair => pair.Key, pair => PreparedGeometryFactory.Prepare(pair.Value));
         List<Triangle> triangles = [];
         for (int index = 0; index < trianglesGeometry.NumGeometries; index++)
         {
@@ -296,7 +323,7 @@ public static class TerrainErrorAnalyzer
             int? secondComponent = ResolveComponent(b, cells, support, requireExactElevation);
             int? thirdComponent = ResolveComponent(c, cells, support, requireExactElevation);
             bool sameComponent = firstComponent is int component && secondComponent == component && thirdComponent == component;
-            bool eligible = sameComponent && support.ComponentDomains[firstComponent!.Value].Covers(polygon);
+            bool eligible = sameComponent && prepared[firstComponent!.Value].Covers(polygon);
             double Elevation(Coordinate coordinate) => elevations[new CoordinateKey(coordinate.X, coordinate.Y)];
             triangles.Add(new Triangle(
                 index,
@@ -312,7 +339,7 @@ public static class TerrainErrorAnalyzer
 
     private static Coordinate NormalizeExternalVertex(Coordinate input, SupportDomain support, ElevationGrid grid)
     {
-        Point point = support.ValidDomain.Factory.CreatePoint(input);
+        Point point = support.Factory.CreatePoint(input);
         if (support.ComponentDomains.Values.Any(domain => domain.Covers(point))) return input;
         double epsilon = Math.Max(grid.CellSizeX, grid.CellSizeY) * 1e-9d;
         List<(int Component, Coordinate Snapped)> candidates = [];
@@ -336,7 +363,7 @@ public static class TerrainErrorAnalyzer
         {
             return exact.Component;
         }
-        Point point = support.ValidDomain.Factory.CreatePoint(coordinate);
+        Point point = support.Factory.CreatePoint(coordinate);
         int[] components = [.. support.ComponentDomains.Where(pair => pair.Value.Covers(point)).Select(pair => pair.Key).OrderBy(component => component)];
         return components.Length == 1 ? components[0] : null;
     }
@@ -389,8 +416,8 @@ public static class TerrainErrorAnalyzer
         public CoordinateKey(double x, double y) : this(BitConverter.DoubleToInt64Bits(x), BitConverter.DoubleToInt64Bits(y)) { }
     }
 
-    private sealed record SupportDomain(NtsGeometry ValidDomain, IReadOnlyDictionary<int, NtsGeometry> ComponentDomains);
-    private sealed record Cell(GridCellStatus Status, double Elevation, int Component, Polygon? Footprint);
+    private sealed record SupportDomain(GeometryFactory Factory, IReadOnlyDictionary<int, NtsGeometry> ComponentDomains);
+    private sealed record Cell(GridCellStatus Status, double Elevation, int Component);
     private sealed record Vertex(double X, double Y, double Elevation);
     private sealed record Triangle(int Id, Polygon Geometry, Vertex A, Vertex B, Vertex C, bool Eligible, bool SameComponent);
 }

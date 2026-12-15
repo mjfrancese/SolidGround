@@ -218,11 +218,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
             $"{LengthConverter.MetersPerUnit(context.Settings.Request.OutputUnit).ToString("R", CultureInfo.InvariantCulture)} m/unit.");
 
         LocalCoordinateFrame localFrame = acquisition.Outcome.Payload.Provenance.LocalFrame;
-        LocalBoundary rawBoundary = acquisition.Outcome.TerrainExtentPlan is { } extentPlan
-            ? LocalBoundaryFactory.FromPolygonalRegion(extentPlan.TerrainClipRegion, localFrame)
-            : acquisition.Outcome.ClipResult is { } clipResult
-            ? LocalBoundaryFactory.FromPolygonalRegion(clipResult.EffectiveRegion, localFrame)
-            : LocalBoundaryFactory.FromGridEnvelope(acquisition.Grid, localFrame);
+        LocalBoundary rawBoundary = LocalBoundaryFactory.FromTerrain(acquisition.Grid, acquisition.Outcome.ClipResult, localFrame);
 
         // Geometry cleanup (SolidGround Issue #30, PH3-3): dedupe/collinear-collapse runs unconditionally, on
         // every run regardless of AOI kind or the shared-coordinates opt-in, after LocalBoundaryFactory and
@@ -1075,7 +1071,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
         // while reporting success (writing the placement record, the orphan check, showing the dialog) must
         // never re-derive Result from TransactionStatus.RolledBack/HasEnded() -- the model change is already
         // durable. ReportSuccess is itself defensive (never lets a reporting failure escape) for the same reason.
-        return ReportSuccess(context, draft!, toposolid!, projection, outcome.Payload.Provenance.Source.Attribution);
+        return ReportSuccess(context, draft!, toposolid!, projection, outcome.Payload.Provenance.Source.Attribution, outcome.FidelitySummary);
     }
 
     private static PlacementRecordDraft BuildPlacementDraft(
@@ -1216,7 +1212,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
     /// derive a Cancelled/Failed result for a run that actually succeeded (error catalogue row 22's
     /// principle, generalized to every post-commit step, not only the placement-record write).
     /// </summary>
-    private static Result ReportSuccess(DocumentContext context, PlacementRecordDraft draft, Toposolid toposolid, ProjectionCharacteristicsMeasurement? projection, string? sourceAttribution)
+    private static Result ReportSuccess(DocumentContext context, PlacementRecordDraft draft, Toposolid toposolid, ProjectionCharacteristicsMeasurement? projection, string? sourceAttribution, string? fidelitySummary)
     {
         long elementId = toposolid.Id.Value;
 
@@ -1279,6 +1275,8 @@ public sealed class CreateToposolidCommand : IExternalCommand
                 $"Level: {context.Level.Name}",
                 $"ToposolidType: {context.ToposolidType.Name}",
                 $"Points retained: {draft.PointCounts.Retained.ToString(CultureInfo.InvariantCulture)} of {draft.PointCounts.Original.ToString(CultureInfo.InvariantCulture)} (budget {draft.PointCounts.Budget.ToString(CultureInfo.InvariantCulture)})",
+                fidelitySummary ?? "Source-grid comparison unavailable.",
+                "Missing source cells are cut out of the terrain profile. Revit can connect points differently. Check the native surface at critical locations.",
                 propertyLineStatement,
                 sourceAttribution is not null
                     ? $"Elevation source attribution: {sourceAttribution}"

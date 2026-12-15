@@ -11,6 +11,31 @@ namespace SolidGround.Tests;
 public sealed class TerrainErrorAnalyzerTests
 {
     [Fact]
+    public void SignedMeanAndNearestRankP95UseMeasuredCellsOnly()
+    {
+        ElevationGrid grid = Grid(4, 5, (_, _) => 10d);
+        var surface = Samples(grid);
+        surface[0] = new TerrainSample(new Coordinate3D(0.5, 0.5, 8));
+        surface[1] = new TerrainSample(new Coordinate3D(1.5, 0.5, 11));
+        var report = TerrainErrorAnalyzer.AnalyzeSurface(grid, surface, LengthUnit.Meter);
+        Assert.Equal(20, report.Measurements.Count);
+        Assert.Equal(new CellResidual(0, 0, -2), report.WorstCell);
+        Assert.Equal(1d, report.AbsoluteP95);
+        Assert.Equal(-0.05d, report.MeanSignedResidual);
+        Assert.Equal(0.5d, report.RootMeanSquareResidual);
+    }
+
+    [Fact]
+    public void SingleCellTipIsNotEvidenceOfTriangleCoverage()
+    {
+        ElevationGrid grid = Grid(5, 5, (r, c) => r >= 2 || c == 2 ? 7d : null);
+        var report = TerrainErrorAnalyzer.Analyze(grid, Samples(grid), LengthUnit.Meter);
+        Assert.True(report.UncoveredCellCount > 0);
+        Assert.Equal(17, report.ComparedCellCount + report.UncoveredCellCount);
+        Assert.DoesNotContain(report.Measurements, m => m.Row == 0);
+    }
+
+    [Fact]
     public void ExactPlaneHasZeroMeasuredErrorAndFullCoverage()
     {
         ElevationGrid grid = Grid(4, 4, (row, column) => (2d * column) + (3d * row) + 7d);
@@ -159,6 +184,9 @@ public sealed class TerrainErrorAnalyzerTests
 
         Assert.Equal(16, clipped.RetainedElevationCount);
         Assert.Equal(0, report.ComparedCellCount);
+        Assert.Null(report.WorstCell);
+        Assert.Null(report.MeanSignedResidual);
+        Assert.Null(report.AbsoluteP95);
         Assert.Equal(16, report.UncoveredCellCount);
         Assert.Equal(16, report.UncoveredByReason.Values.Sum());
     }

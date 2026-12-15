@@ -181,27 +181,41 @@ giving each of the first few rows one extra point for any remainder. Round evenl
 and column positions to the nearest grid index. The spacing is at least one cell on each axis.
 This keeps all four extremes available to triangulation without ranking elevations.
 
-For masked grids, single rows or columns, or fewer than four slots, keep the original row-major
-buckets over valid cells, selecting index floor(i ? N / budget) with a 64-bit product. This
-comparison sampler does not protect hole rims or clipped boundaries. Every selected point counts
-as uniformly sampled. Neither method guarantees complete coverage or a fixed error on arbitrary terrain.
+For a masked grid, keep every valid cell touching a missing neighbor or the outer edge
+when the rim fits. Spread the rest evenly in Morton order to avoid repeated column patterns.
+If the rim does not fit, use the original row-major buckets. The same fallback handles
+degenerate complete rectangles. Uniform selection never uses elevation. It may sacrifice
+interior fidelity to cover the rim. Every selected point counts as uniformly sampled.
 
-### Synthetic rolling slope
+### Error-driven refinement (December 2026)
+
+After the structural and coverage passes, when there is a nonzero coverage reserve and
+at least two curvature slots, compare the original selection against a second selection
+with exactly the same budget. Keep structural points, coverage picks and the highest
+third of curvature picks. Reconstruct the grid, then add the largest remaining absolute
+errors in batches. Skip adjacent picks within each batch and preserve curvature order
+on ties. Recompute errors before each new batch. Stop when all slots are filled.
+These replacements count against the curvature allocation. Prefer fewer uncovered
+centers. At equal coverage accept a replacement only if neither maximum nor RMS rises.
+This comparison uses the offline triangulation. Revit can choose different triangles.
+See [measured results](comparison-benchmark.md#2026-12-15-terrain-review).
+
+### Synthetic rolling slope (initial correction through 7dcb4c6)
 
 The 64 by 63 regression grid in RollingSlopeCoversEveryCellAndLimitsInterpolationError uses
 one-meter cells and millimeter-rounded elevations. All seven exports passed bundle verification
 both before and after the change. Scoring against the input grid gave the following results.
 Maximum error is over covered centers only. No external ground measurements were used.
 
-| Method | Budget | Retained before ? after | Uncovered before ? after | Maximum error before ? after (cm) |
+| Method | Budget | Retained before -> after | Uncovered before -> after | Maximum error before -> after (cm) |
 | --- | ---: | ---: | ---: | ---: |
-| Uniform | 800 | 800 ? 800 | 20 ? 0 | 6.06 ? 2.87 |
-| Uniform | 1,600 | 1,600 ? 1,600 | 5 ? 0 | 2.00 ? 1.50 |
-| Curvature-aware | 800 | 770 ? 800 | 0 ? 0 | 38.59 ? 12.23 |
-| Curvature-aware | 1,600 | 1,542 ? 1,600 | 0 ? 0 | 11.36 ? 5.48 |
-| Curvature-aware | 2,400 | 2,153 ? 2,400 | 0 ? 0 | 11.36 ? 2.77 |
-| Curvature-aware | 3,200 | 2,836 ? 3,200 | 0 ? 0 | 5.25 ? 2.37 |
-| Uniform | 4,032 | 4,032 ? 4,032 | 0 ? 0 | 0 ? 0 |
+| Uniform | 800 | 800 -> 800 | 20 -> 0 | 6.06 -> 2.87 |
+| Uniform | 1,600 | 1,600 -> 1,600 | 5 -> 0 | 2.00 -> 1.50 |
+| Curvature-aware | 800 | 770 -> 800 | 0 -> 0 | 38.59 -> 12.23 |
+| Curvature-aware | 1,600 | 1,542 -> 1,600 | 0 -> 0 | 11.36 -> 5.48 |
+| Curvature-aware | 2,400 | 2,153 -> 2,400 | 0 -> 0 | 11.36 -> 2.77 |
+| Curvature-aware | 3,200 | 2,836 -> 3,200 | 0 -> 0 | 5.25 -> 2.37 |
+| Uniform | 4,032 | 4,032 -> 4,032 | 0 -> 0 | 0 -> 0 |
 
 Uniform RMS error rose from 0.81 to 0.85 cm at 800 and from 0.37 to 0.45 cm at 1,600,
 with additional cells included. Curvature-aware RMS error decreased at all four budgets.

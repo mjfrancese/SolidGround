@@ -43,3 +43,114 @@ The original comparative research remains in [phase-4-comparative-research.md](p
 The 2026-09-30 entry adds a terrain-detail number only. Its seven-row update is: terrain detail measured for SolidGround; data gaps demonstrated by the reported 30 uncovered uniform cells; model safety, ease of use, beyond-terrain layers, and coverage unchanged from the cited baseline; and offline scorer coverage added without Revit automation.
 
 Direct watch targets and mechanism: GitHub **Watch → Releases** for [Groundit](https://github.com/lewismconte/groundit), [Mantle Place](https://github.com/mantleplace/mantleplace-dcc), [BlenderGIS](https://github.com/domlysz/BlenderGIS), and [Heron](https://github.com/blueherongis/Heron); an owner-selected page-change monitor for [Archi Topography](https://goto.archi/topography). Start date: 2026-09-30. Mantle Place is also watched for its first Revit release. This note creates no account action or repository automation.
+
+## 2026-12-15 terrain review
+
+Errors measure reconstruction of the input grid. Source error, sparse ground returns, canopy
+and interpolation remain. No independent survey was available. Use for site form only.
+Foundation grading needs field measurements.
+
+| Rolling slope maximum cm | Original 3ff073c | First change 7dcb4c6 | Refined |
+| --- | ---: | ---: | ---: |
+| Terrain 800 | 38.59 | 12.23 | 2.80 |
+| Terrain 1,600 | 11.36 | 5.48 | 1.20 |
+| Terrain 2,400 | 11.36 | 2.77 | 0.467 |
+| Terrain 3,200 | 5.25 | 2.37 | 0.250 |
+| Uniform 800 | 6.06 | 2.87 | 2.87 |
+| Uniform 1,600 | 2.00 | 1.50 | 1.50 |
+| Uniform 4,032 | 0 | 0 | 0 |
+
+Uniform originally missed 20 and five centers respectively at reduced budgets. All seven now
+cover 4,032. Refined terrain RMS in budget order was 0.955, 0.317, 0.137 and 0.056 cm.
+Uniform's 800-point RMS was lower at 0.854 cm. No universal tolerance follows.
+
+The offline bench compared the 7dcb4c6 sampler and refinement with shared scoring instrumentation.
+Each pass ran 194 cases. Each case checked byte-identical repeat exports, bundle integrity,
+independent CSV reversal of units and local origin, and triangle fidelity. Integrity alone
+does not establish shape. Across plane, rolling slope, ridge, swale, saddle, missing data,
+concavity and islands, 24 of 32 terrain maxima improved and eight tied. No RMS rose.
+The captured reference passed all three file hashes in ComparisonReferenceOptInTests.
+At 4,000 and 8,000 points its maxima are now 1.616 and 1.051 cm with RMS 0.274 and
+0.084 cm. At 15,000 all 12,099 valid centers were retained with zero residual.
+
+### Geographic sample
+
+The local inputs use [NPS Land Resources Division tracts](https://services1.arcgis.com/fBc8EJBxQRMcHlei/arcgis/rest/services/NPS_Land_Resources_Division_Boundary_and_Tract_Data_Service/FeatureServer/1)
+and [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer).
+From 6,037 small federal fee candidates, select the single ring with smallest maximum
+angular span per state or district in the contiguous US. Of 42 selected, four lacked
+usable locked raster extracts. Each of the 38 remaining states used one locked NAVD88 DEM
+bilinearly sampled on a one-meter grid with the projected NAD83 UTM GeoKey, dimensions,
+spacing and origin checked. 36 reported LowPS 1 and two about 3.44. This mosaic metadata
+cannot certify native resolution. These inputs stay local and outside product acquisition.
+
+At 1,600 points terrain improved 37 maxima and tied one, with no RMS regressions.
+Mean tract maximum fell from 14.624 to 7.351 cm. Worst remaining maximum was 26.001 cm.
+One tip lacks an eligible triangle even retaining all valid points. Count the gap.
+Mean selection time rose from 1.64 to 312 ms during ordinary use. Uniform reduced
+gaps from 2,677 to one but increased 12 maxima and 19 RMS values. Its worst error
+was 5.51 m. Uniform remains a comparison mode.
+
+### Repeating the review
+
+Run `dotnet restore scripts/TerrainBench --locked-mode` from the repository root, then
+`dotnet run --project scripts/TerrainBench -c Release -- current` with an optional local
+captured reference directory as the last argument. Use `baseline` once on the earlier
+sampler and keep inputs unchanged. The bench runs synthetics and reads local
+`artifacts/lab/tract-*.json` files containing state, epsg (269xx), a closed projected
+ring of XY pairs, lower-left x and y, dimensions w and h, north-first row-major nullable
+meter values z, and source.LowPS. Do not commit downloaded data or generated results.
+
+Open `artifacts/lab/dashboard.html` locally. It reloads adjacent results every 15 seconds.
+Optional native.js provides window.native model rows, nativeNote and availability.
+Native checks are separate from offline refreshes. Save reviews before switching rows.
+Reviews stay local to the browser, case and points digest. Export filtered CSV to keep
+a copy. CSV residuals are meters. On-screen values are centimeters. Drafting and
+information quality remain open for review.
+
+### Disposable Revit 2027.4 checks
+
+Two signed diagnostic builds based on 7dcb4c6 plus working changes ran in separate
+27.4.0.31 processes with a native threshold of 20,000. Each ran six disposable projects
+with a zero level and meter coordinates relative to the southwest grid corner. Both used
+production point conversion, combined creation and vertex checks. Pass one used explicit
+loops. Pass two used the terrain profile factory, cleanup, validation and profile conversion,
+with the concave corner omitted in the input raster. Clipped legal geometry was tested
+separately offline. Measure the highest vertical intersection with triangulated faces at
+each center. Save, Undo, check absence by unique ID, reopen the saved copy, reverify
+vertices and repeat measurements.
+
+| Model | Valid centers | Max cm at 1,600 | Max cm retaining all | Unsupported before / after per budget |
+| --- | ---: | ---: | ---: | ---: |
+| Rolling | 4,032 | 1.5663 | 0.0033 | 0 / 0 |
+| Concave | 3,633 | 1.3997 | 0.0023 | 0 / 0 |
+| Missing | 3,807 | 1.4501 | 0.0033 | 225 / 0 |
+
+Every valid center was covered. All supplied vertices matched injectively. Undo removed
+each element and reopening preserved all samples exactly. Pass one filled missing cells
+despite passing vertex checks. Subtracting missing cell footprints from the terrain profile
+fixed this while keeping the legal parcel separate. Reading the vertex array once preserved
+all checks. Time from first model start to completion dropped from 288 to 16 seconds.
+These are uncontrolled observations. The first process stalled during shutdown and was
+stopped by recorded PID after completion. The second exited normally. The original deployment
+was restored. This verifies geometry services only. Ribbon and sheet review remain separate.
+
+Installed Autodesk Revit 2027 SDK XML consulted before use (27.4.0.31)
+
+- RevitAPI.xml documents SlabShapeEditor.SlabShapeVertices and SlabShapeVertexArray.Size
+  and Item. No edits occur between reads. The diagnostic used Application.NewProjectDocument,
+  OpenDocumentFile, CurrentUsersDataFolderPath and VersionBuild, Document.SaveAs, Close and
+  GetElement, Transaction, FilteredElementCollector, Level.Elevation, ToposolidType,
+  Line.CreateBound, CurveLoop.Append, XYZ, UnitUtils and UnitTypeId.Meters.
+- RevitAPI.xml documents Element.Geometry, Solid.Faces, Face.Triangulate, Mesh.Triangle
+  and MeshTriangle.Vertex. Tessellation approximates the native surface.
+- RevitAPIUI.xml documents UIControlledApplication.Idling, ExternalEvent.Create and Raise,
+  IExternalEventHandler.Execute, UIApplication.OpenAndActivateDocument, CanPostCommand
+  and PostCommand, and PostableCommand.Undo and ExitRevit. No diagnostic entry point ships.
+
+| Pass / assembly | MVID | SHA-256 |
+| --- | --- | --- |
+| 1 / SolidGround.Core.dll | 1a7ffeb7-97e1-4e98-9eb1-19bd1def5df2 | DB863514D576DEDEACCBF358006144D1A212315B62BC89C7494BD67501608209 |
+| 1 / SolidGround.Revit.dll | 08bd00ea-303d-4965-a873-16e08ad616db | 5769EE97884D4711D3447D8C5F3DFEA248408D695F5A64820F6E100E2E17BD4B |
+| 2 / SolidGround.Core.dll | c4b7e97e-498a-45d2-8313-f2e670b737c2 | F5E71D111A4E47CDB0D4A9D956E5B9E9039BA1CFEE754B536B9CF65B61ED8511 |
+| 2 / SolidGround.Revit.dll | f0b80c41-5e79-4496-87a2-4dce1ee9b249 | 3A2F0A8C6415DF239B1D453EF690970197D4157AFC2371D2A38AFDFEFCD2F9C4 |
