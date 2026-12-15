@@ -56,7 +56,30 @@ public static class LocalBoundaryFactory
         var profile = clip?.EffectiveRegion.Geometry ?? factory.ToGeometry(
             new Envelope(bounds.MinX, bounds.MaxX, bounds.MinY, bounds.MaxY));
         var supported = profile.Difference(NetTopologySuite.Operation.Union.UnaryUnionOp.Union(gaps));
+        // At a diagonal parcel edge two missing cells can pinch off a sliver that
+        // touches the main profile at one vertex. Revit rejects touching loops.
+        // Keep every island supported by a valid center, regardless of its size.
+        if (supported is MultiPolygon parts)
+        {
+            supported = factory.CreateMultiPolygon(parts.Geometries.Cast<Polygon>().Where(HasSample).ToArray());
+        }
         return FromPolygonalRegion(PolygonalRegion.FromGeometry(supported, grid.HorizontalReference), frame);
+
+        bool HasSample(Polygon part)
+        {
+            var envelope = part.EnvelopeInternal;
+            for (int row = 0; row < grid.RowCount; row++)
+            {
+                for (int col = 0; col < grid.ColumnCount; col++)
+                {
+                    if (grid.GetElevation(row, col) is null) continue;
+                    var center = grid.GetCellCenter(row, col);
+                    if (envelope.Contains(center.X, center.Y) &&
+                        part.Covers(factory.CreatePoint(new Coordinate(center.X, center.Y)))) return true;
+                }
+            }
+            return false;
+        }
     }
 
     /// <summary>

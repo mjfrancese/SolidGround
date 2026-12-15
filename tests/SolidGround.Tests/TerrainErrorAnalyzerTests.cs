@@ -10,6 +10,38 @@ namespace SolidGround.Tests;
 
 public sealed class TerrainErrorAnalyzerTests
 {
+    [Theory]
+    [InlineData(GridRowOrder.NorthToSouth, 0)]
+    [InlineData(GridRowOrder.SouthToNorth, 1)]
+    public void NativeMeshUsesHighestHitInSourceUnitsAndReportsMissingCoverage(GridRowOrder order, int north)
+    {
+        var reference = Grid(2, 2, (_, _) => 0);
+        var values = new double?[2, 2];
+        values[north, 0] = 10;
+        values[north, 1] = 10;
+        values[1 - north, 0] = 10;
+        ElevationGrid grid = new(reference.HorizontalReference, new VerticalReference("NAVD88", LengthUnit.InternationalFoot),
+            new(100, 200), 2, 3, GridAnchorConvention.CellCenter, order, values);
+        SurfaceFacet Face(double z) => new(new(100, 200, z), new(102, 200, z), new(100, 203, z + 1));
+        var comparison = SurfaceMeshComparison.Measure(grid, [Face(10), Face(4)]);
+        Assert.Equal(2, comparison.Measured);
+        Assert.Equal(1, comparison.Gaps);
+        Assert.Equal(1, comparison.OutsideSupport);
+        Assert.Equal(new CellResidual(north, 0, 0.3048), comparison.Worst);
+        Assert.Equal(0.3048 / Math.Sqrt(2), comparison.RmsMeters!.Value, 10);
+    }
+
+    [Fact]
+    public void VerticalOnlyMeshCannotReportZeroError()
+    {
+        var comparison = SurfaceMeshComparison.Measure(Grid(2, 2, (_, _) => 0),
+            [new SurfaceFacet(new(0, 0, 1), new(0, 0, 2), new(0, 1, 2))]);
+        Assert.Equal(4, comparison.Gaps);
+        Assert.Equal(0, comparison.Measured);
+        Assert.Null(comparison.Worst);
+        Assert.Null(comparison.RmsMeters);
+    }
+
     [Fact]
     public void SignedMeanAndNearestRankP95UseMeasuredCellsOnly()
     {

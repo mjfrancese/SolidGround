@@ -19,6 +19,12 @@ using SolidGround.Core.Transformations;
 using SolidGround.Core.Units;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+if (args is ["field", var first, var last])
+{
+    await FieldStudy.Run(int.Parse(first, CultureInfo.InvariantCulture), int.Parse(last, CultureInfo.InvariantCulture));
+    return;
+}
+
 string folder = "artifacts/lab";
 Directory.CreateDirectory(folder);
 string run = args.Length > 0 ? args[0] : "current";

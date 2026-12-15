@@ -123,6 +123,12 @@ public static class TerrainProcessingPipeline
         string accuracy = report.WorstCell is { } worst
             ? FormattableString.Invariant($"Maximum difference {report.MaximumAbsoluteResidual * 100:G4} cm at zero-based row {worst.Row}, column {worst.Column} of the processed grid. RMS {report.RootMeanSquareResidual * 100:G4} cm.")
             : "No measurable surface. Elevation error is unknown.";
+        if (simplification.Diagnostics is { } diagnostics &&
+            diagnostics.StructuralPointCount == simplification.RetainedPointCount &&
+            diagnostics.StructuralCandidateCount < diagnostics.CandidatePointCount)
+        {
+            accuracy += FormattableString.Invariant($" Only edge samples retained. The grid has {diagnostics.StructuralCandidateCount} edge and hole-rim samples. Increase the point budget above that count to include interior terrain.");
+        }
         return new TerrainProcessingOutcome(payload, clipResult, simplification.Diagnostics, terrainExtentPlan, coverage + " " + accuracy);
     }
 }

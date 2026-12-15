@@ -32,6 +32,17 @@ public sealed class TerrainProcessingPipelineTests
 
     private sealed record Fixture(HorizontalReference ProjectedReference, VerticalReference VerticalReference, ElevationGrid Grid, IHorizontalCoordinateTransform Transform);
 
+    [Theory]
+    [InlineData(60, true)]
+    [InlineData(76, true)]
+    [InlineData(77, false)]
+    public async Task ReportWhenTheBoundaryConsumesTheEntireBudget(int budget, bool edgesOnly)
+    {
+        var outcome = await RunPipelineAsync(BuildSyntheticEdgeFixture(), null, LocalSouthwestOrigin(),
+            TestContext.Current.CancellationToken, pointBudget: budget);
+        Assert.Equal(edgesOnly, outcome.FidelitySummary!.Contains("Only edge samples retained. The grid has 76", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task RunAsyncWithNoAreaOfInterestProcessesTheWholeGrid()
     {

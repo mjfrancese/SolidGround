@@ -20,6 +20,22 @@ namespace SolidGround.Tests;
 /// </summary>
 public sealed class LocalBoundaryFactoryTests
 {
+    [Fact]
+    public void DiagonalCutDropsOnlyTheUnsampledSliverAndPreservesASeparateSampledIsland()
+    {
+        double?[,] values = BuildGrid(new Coordinate2D(0, 0), 1, 5, 8).ToArray();
+        values[3, 1] = values[2, 2] = null;
+        ElevationGrid grid = new(ProjectedReference(), VerticalReference(), new Coordinate2D(0, 0), 1, 1,
+            GridAnchorConvention.LowerLeftCorner, GridRowOrder.NorthToSouth, values);
+        var legal = RegionFromWkt("MULTIPOLYGON (((0 0,5 0,5 5,4.7 5,0 0.3,0 0)),((6 0,7 0,7 1,6 1,6 0)))");
+        var clip = GridClipper.Clip(grid, ClipRegion.FromRegion(legal, LinearDistance.Zero));
+        var result = LocalBoundaryFactory.FromTerrain(grid, clip, IdentityFrame());
+        Assert.Equal(2, result.Polygons.Count);
+        Assert.False(result.ContainsWithTolerance(new LocalCoordinate2D(1.9, 2.1), 0));
+        Assert.True(result.ContainsWithTolerance(new LocalCoordinate2D(6.5, 0.5), 0));
+        Assert.True(result.ContainsWithTolerance(new LocalCoordinate2D(2.5, 1.5), 0));
+    }
+
     [Theory]
     [InlineData(GridRowOrder.NorthToSouth, 3.5)]
     [InlineData(GridRowOrder.SouthToNorth, 1.5)]

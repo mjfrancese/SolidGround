@@ -365,7 +365,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
 
         // ==== Stage 5: Transaction (the only stage that mutates Document) ==================================
         return RunTransaction(
-            context, acquisition.Outcome, profiles, points, expected, revitUnit, constantZInternal, toleranceInternal,
+            context, acquisition.Outcome, acquisition.Grid, profiles, points, expected, revitUnit, constantZInternal, toleranceInternal,
             exportDocumentFileName, exportPointsFileName, propertyLineProfiles, terrainIdentity, acquisition.Projection);
     }
 
@@ -856,6 +856,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
     private static Result RunTransaction(
         DocumentContext context,
         TerrainProcessingOutcome outcome,
+        ElevationGrid sourceGrid,
         IList<CurveLoop> profiles,
         IList<XYZ> points,
         BoundingBoxXYZ expected,
@@ -1071,7 +1072,13 @@ public sealed class CreateToposolidCommand : IExternalCommand
         // while reporting success (writing the placement record, the orphan check, showing the dialog) must
         // never re-derive Result from TransactionStatus.RolledBack/HasEnded() -- the model change is already
         // durable. ReportSuccess is itself defensive (never lets a reporting failure escape) for the same reason.
-        return ReportSuccess(context, draft!, toposolid!, projection, outcome.Payload.Provenance.Source.Attribution, outcome.FidelitySummary);
+        string native = NativeSurfaceReport.Describe(toposolid!, outcome.ClipResult?.Grid ?? sourceGrid, outcome.Payload.Provenance.LocalFrame);
+        string summary = (outcome.FidelitySummary ?? "Source-grid comparison unavailable.") + Environment.NewLine + native;
+        if (failureLog.Messages.Count > 0)
+        {
+            summary += Environment.NewLine + $"Revit reported {failureLog.Messages.Count} warning(s). First: {failureLog.Messages[0]} See the log for details.";
+        }
+        return ReportSuccess(context, draft!, toposolid!, projection, outcome.Payload.Provenance.Source.Attribution, summary);
     }
 
     private static PlacementRecordDraft BuildPlacementDraft(
@@ -1276,7 +1283,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
                 $"ToposolidType: {context.ToposolidType.Name}",
                 $"Points retained: {draft.PointCounts.Retained.ToString(CultureInfo.InvariantCulture)} of {draft.PointCounts.Original.ToString(CultureInfo.InvariantCulture)} (budget {draft.PointCounts.Budget.ToString(CultureInfo.InvariantCulture)})",
                 fidelitySummary ?? "Source-grid comparison unavailable.",
-                "Missing source cells are cut out of the terrain profile. Revit can connect points differently. Check the native surface at critical locations.",
+                "Both comparisons use the source grid. Verify critical elevations on site.",
                 propertyLineStatement,
                 sourceAttribution is not null
                     ? $"Elevation source attribution: {sourceAttribution}"

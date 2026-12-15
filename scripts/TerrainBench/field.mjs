@@ -1,0 +1,111 @@
+﻿// Rebuild the local review from completed evidence only. Run from the repository root.
+import fs from 'node:fs';
+import {createHash} from 'node:crypto';
+const dir='artifacts/field/', site=dir+'site/', out=dir+'results/';
+const read=p=>fs.existsSync(p)?JSON.parse(fs.readFileSync(p)):null;
+const write=(path,text)=>{fs.writeFileSync(path+'.tmp',text);fs.renameSync(path+'.tmp',path)};
+const controls=read('artifacts/control/control-tracts-extended.json')?.selected||[];
+const grades=read('artifacts/control/grade-all.json')||read('artifacts/control/grade.json')||[];
+const rows=[];
+const address=read(dir+'address-summary.json');
+const bindings=read(out+'bindings.json');
+const hash=path=>createHash('sha256').update(fs.readFileSync(path)).digest('hex');
+fs.mkdirSync(dir+'data',{recursive:true});
+function sample(a,x,y,w,h){
+ const i=Math.floor(x),j=Math.floor(y);
+ if(i<0||j<0||i+1>=w||j+1>=h)return null;
+ const k=i+j*w,z=[a[k],a[k+1],a[k+w],a[k+w+1]];
+ if(z.some(v=>v==null))return null;
+ const u=x-i,v=y-j;
+ return (1-v)*((1-u)*z[0]+u*z[1])+v*((1-u)*z[2]+u*z[3]);
+}
+function control(input,source,model){
+ const mark=controls.find(a=>a.id===input.id)?.marks[0];
+ if(!mark)return null;
+ const grade=grades.find(a=>a.id===input.id);
+ const x=mark.x-input.x-.5,y=input.h-.5-(mark.y-input.y);
+ const ground=grade?.offsetMeters==null?null:mark.orthometricHeightMeters-grade.offsetMeters;
+ const residual=values=>{
+   if(ground==null||!values)return null;
+   const z=sample(values,x,y,input.w,input.h);
+   return z==null?null:z-ground;
+ };
+ return {x,y,ground,source:residual(source),native:residual(model),status:grade?.status||'Unreviewed',
+   reason:grade?.reason,year:grade?.lastObservationYear,offset:grade?.offsetMeters};
+}
+function context(c) {
+ if(!c)return null;
+ const sum=(values,key)=>values.some(v=>v[key]?.count==null)?null:values.reduce((n,v)=>n+v[key].count,0);
+ return {land:c.landCover?.className,urban:c.urbanArea?.tract?.count,
+    scopes:['tract','vicinity'].map(key=>[sum(Object.values(c.roads),key),sum(Object.values(c.hydrography),key),
+        c.footprints?.[key]?.count,c.structures?.[key]?.count])};
+}
+for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
+ const raw=fs.readFileSync(dir+'input/'+file),input=JSON.parse(raw),s=read(site+file);
+ const {code,source,map,outline,...row}=s;
+ if(address?.match===code)row.address=address;
+ row.code=code;row.state=input.state;row.w=input.w;row.h=input.h;
+ row.outline=outline||input.ring.map(([x,y])=>[x-input.x,input.h-(y-input.y)]);
+ row.holes=(input.holes||[]).map(ring=>ring.map(([x,y])=>[x-input.x,input.h-(y-input.y)]));
+ row.image=fs.existsSync('artifacts/imagery/registration/'+file)&&fs.existsSync('artifacts/imagery/'+code+'.jpg');
+ const c=read('artifacts/context/'+file);
+ row.context=c?.inputSha===input.sha?context(c):null;
+ row.method=input.source.method||'USGS 3DEP image service';
+ if(s.error){row.control=control(input,[],null);rows.push(row);continue}
+ if(createHash('sha256').update(raw).digest('hex').toUpperCase()!==s.inputHash)throw Error('Changed input '+code);
+ const primary=read(out+file);
+ const err=out+code+'.error',warnings=out+code+'.warnings';
+ row.failure=fs.existsSync(err)?fs.readFileSync(err,'utf8').trim():null;
+ row.warnings=fs.existsSync(warnings)?fs.readFileSync(warnings,'utf8').trim().split(/\r?\n/):[];
+ row.views=['plan','iso'].every(k=>fs.existsSync(out+code+'/'+k+'.png'));
+ row.control=control(input,source,primary?.heights);
+ const secondary=out+code+'s';
+ row.standardFailure=fs.existsSync(secondary+'.error')?fs.readFileSync(secondary+'.error','utf8').trim():null;
+ row.standardWarnings=fs.existsSync(secondary+'.warnings')?fs.readFileSync(secondary+'.warnings','utf8').trim().split(/\r?\n/):[];
+ let native=null,standardNative=null;
+ for(const [key,id,r] of [['native',code,primary],['standardNative',code+'s',read(out+code+'s.json')]]){
+   if(!r)continue;
+   if(bindings){
+     const prefix=site+code+(key==='native'?'':'.standard');
+     const binding=bindings[id];
+     if(!binding||binding.input!==s.inputHash||binding.points!==hash(prefix+'.points.csv')||
+        binding.profile!==hash(site+code+'.profile')||binding.result!==hash(out+id+'.json'))
+       throw Error('Revit evidence is no longer current for '+id);
+   }
+   if(r.heights.length!==source.length)throw Error('Mismatched native grid '+code);
+   let measured=0,gaps=0,unsupported=0,max=null,squares=0,worst=null;
+   const residuals=source.map((v,i)=>{
+     const z=r.heights[i];
+     if(v==null){if(z!=null)unsupported++;return null}
+     if(z==null){gaps++;return null}
+     const delta=z-v;measured++;squares+=delta*delta;
+     if(max==null||Math.abs(delta)>max){max=Math.abs(delta);worst=i}
+     return delta;
+   });
+   if(measured+gaps!==s.valid)throw Error('Unaccounted cells '+code);
+   if(key==='native')native=residuals;
+   else standardNative=residuals;
+   const stats=row[key]={measured,gaps,unsupported,max,worst,rms:measured?Math.sqrt(squares/measured):null,areaDelta:r.area-s.area};
+   const check=read(out+id+'.comparison');
+   if(check){
+     if(check.Measured!==measured||check.Gaps!==gaps||check.OutsideSupport!==unsupported)
+       throw Error('Native coverage disagrees '+id);
+     stats.maxDifference=check.Worst==null?null:Math.abs(check.Worst.SignedResidual)-max;
+     stats.rmsDifference=check.RmsMeters==null?null:check.RmsMeters-stats.rms;
+     if(Math.abs(stats.maxDifference)>1e-6||Math.abs(stats.rmsDifference)>1e-6)
+       console.warn(id,'projected vs local measurement difference in meters',stats.maxDifference,stats.rmsDifference);
+   }
+ }
+ // The production structural pass reserves samples beside any excluded or missing neighbor.
+ const w=row.w, offsets=[-w-1,-w,-w+1,-1,1,w-1,w,w+1];
+ row.edgeCount=source.reduce((count,v,i)=>count+Number(v!=null&&
+   (i%w===0||i%w===w-1||offsets.some(offset=>source[i+offset]==null))),0);
+ row.relief=s.maximum-s.minimum;
+ rows.push(row);
+ const path=dir+'data/'+code+'.js';
+ const changed=[site+file,out+file,secondary+'.json'].some(p=>fs.existsSync(p)&&(!fs.existsSync(path)||fs.statSync(p).mtimeMs>fs.statSync(path).mtimeMs));
+ if(changed)write(path,'showGrid('+JSON.stringify(code)+','+JSON.stringify({source,map,native,standardNative})+');');
+}
+write(dir+'index.js','receive('+JSON.stringify(rows)+');');
+fs.copyFileSync('scripts/TerrainBench/field.html',dir+'dashboard.html');
+console.log(rows.length,'attempted,',rows.filter(r=>r.native).length,'native,',rows.filter(r=>r.standardNative).length,'standard native,',rows.filter(r=>r.context).length,'context');

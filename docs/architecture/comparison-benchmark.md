@@ -154,3 +154,134 @@ Installed Autodesk Revit 2027 SDK XML consulted before use (27.4.0.31)
 | 1 / SolidGround.Revit.dll | 08bd00ea-303d-4965-a873-16e08ad616db | 5769EE97884D4711D3447D8C5F3DFEA248408D695F5A64820F6E100E2E17BD4B |
 | 2 / SolidGround.Core.dll | c4b7e97e-498a-45d2-8313-f2e670b737c2 | F5E71D111A4E47CDB0D4A9D956E5B9E9039BA1CFEE754B536B9CF65B61ED8511 |
 | 2 / SolidGround.Revit.dll | f0b80c41-5e79-4496-87a2-4dce1ee9b249 | 3A2F0A8C6415DF239B1D453EF690970197D4157AFC2371D2A38AFDFEFCD2F9C4 |
+
+## National property review, 2026-12-15
+
+### What the sample can show
+
+The first 25 public tracts went through the terrain pipeline and a disposable Revit 2027 project
+before expansion. The repeat produced byte-identical height and area JSON on all 25.
+The main sample uses 510 distinct public federal fee tracts from the
+[NPS Land Resources Division](https://services1.arcgis.com/fBc8EJBxQRMcHlei/arcgis/rest/services/NPS_Land_Resources_Division_Boundary_and_Tract_Data_Service/FeatureServer/1).
+It favors modest single-ring parcels, distributing selection across states and parks and including
+a targeted subset with published vertical controls. It spans 49 states and D.C. Separate Alaska
+screening found no verified matching one-meter coverage at the selected sites. No coarser substitute
+was used to fill that gap. Two windows contained no usable in-parcel samples. Both were declined
+before host creation. The study is geographically broad and does not establish a representative
+mix of residential, suburban, rural or difficult properties.
+
+A separate live test used four public facility addresses from official NPS directions. The Census
+geocoder returned candidates for three. Only one fell in a matching federal fee tract. Two misses
+can reflect entrance placement, geocoding or ownership coverage. The local parcel CLI accepted
+the matched geometry with all nine holes. For this additional case the projected version of that same
+NPS feature went through the benchmark, including real Revit creation at both budgets. This exercises
+the stages separately. It does not measure unattended address-to-model success, validate title
+boundaries or establish setbacks. No private addresses, government identifiers, rasters, imagery,
+models or live diagnostic code belong in source control.
+
+### Measuring the differences
+
+- Use the measured projected NAD83 UTM rings and one-meter grid cells. The first 38 cases reuse
+  USGS 3DEP image service windows. Two carry coarser mosaic metadata and are labeled in the review.
+  Later windows use original [USGS DEM](https://www.usgs.gov/3d-elevation-program) tiles with
+  checked projected coordinate system, units, spacing, pixel origin, extent and missing values.
+  Hawaii uses the applicable tile metadata. These are research inputs, separate from the product's
+  OpenTopography fetch. No vertical datum conversion was performed.
+- Run the shared processing pipeline with zero buffer, southwest origin, floor of minimum height,
+  meters, curvature-aware selection and the default coverage fraction. Retain the original legal
+  property line and subtract missing cells from the terrain. The processed crop can change block
+  alignment relative to a full-window simplification. Compare budgets on identical inputs here.
+- Compare offline reconstructed triangles with valid centers. Independently intersect the actual
+  committed Revit tessellation in local feet, retaining the highest hit and converting back to
+  source elevations. Check all valid centers, count unsupported centers separately and never
+  score missing data as a zero difference. The product also evaluates facets in projected
+  coordinates. Its independent calculation can differ slightly due to coordinate precision.
+  Corners, subcell features, the space between samples, and absolute ground truth remain untested
+  by center residuals. Property area deltas check internal conversion only.
+- [NOAA NGS](https://www.ngs.noaa.gov/datasheets/ngs_map/) marks fell in 15 tracts. Ten had a
+  usable grade offset and four surrounding valid in-tract samples for bilinear interpolation,
+  including two historical offsets. Compare published NAVD88 height minus documented height above
+  grade with both grids. Unknown offsets or unavailable neighbors produce no score. The largest
+  source discrepancy was about 1.50 m. Monument setting, date, terrain change and reference
+  realization limit interpretation. This is screening evidence only. Obtain site measurements
+  for grading or foundation work.
+- The dashboard overlays tract boundaries on USDA NAIP or USGS imagery. It shows mapped roads,
+  facilities, Census water and urban overlap, ORNL/FEMA building records, and a single NLCD sample
+  where available. Counts and photos assist review. They do not establish completeness, positional
+  accuracy of structures, driveway geometry, vegetation boundaries or an approved drawing style.
+
+### Paired results
+
+Of 511 attempts, 509 reached both native budgets. Each budget covered all 3,087,522 valid
+centers. Two properties each had one additional hit outside sample support at both budgets.
+Eighty-eight properties had Revit warnings, visible separately from the measurements.
+The following statistics describe each property's largest absolute grid-center difference.
+
+| Cap | Median | Nearest-rank 95th percentile | Maximum | Offline gaps | Native gaps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,600 | 7.517 cm | 30.732 cm | 338.199 cm | 2,710 | 0 |
+| 15,000 | 0.045 cm | 2.945 cm | 10.971 cm | 86 | 0 |
+
+The larger cap reduced the maximum on 501 sites and tied on eight. Only 24 sites used
+all 15,000 points. The small-tract bias makes the median an especially poor predictor for
+large properties. The offline estimator rejects some triangles near boundaries or holes.
+Revit can span those centers, so its coverage and its error must be measured separately.
+The two facet calculations agreed on coverage for all 519 dual measurements (509 standard
+and ten reduced). Their maximum error statistics differed by at most 0.008 mm.
+The original installation was restored and all seven deployed files verified after testing.
+
+### Repeating and reviewing the local study
+
+Use `dotnet run --project scripts/TerrainBench -c Release -- field 1 25` and then the desired
+range with local ignored `artifacts/field/input/NNN.json` files. Each input has numeric EPSG,
+lower-left x/y, w/h, row-major north-first z (null for missing), closed projected ring and optional
+holes, plus state, source.LowPS and source metadata. The runner writes diagnostics, source samples,
+error maps, profiles and paired bundles under `site`. Review declines explicitly. Never feed
+an earlier bundle from a declined case to Revit.
+
+Run `node scripts/TerrainBench/field.mjs` after updating local evidence. Open
+`artifacts/field/dashboard.html` in a browser with its adjacent data and images. The page reloads
+the local index every 15 seconds. Reviews are browser-local and keyed by case and retained point
+digest. Export CSV to preserve decisions. The report reads per-case Revit heights and area from
+`results/NNN.json` and `NNNs.json` (standard budget), optional comparison, warning and failure
+records, and plan and iso PNGs for the lower budget. For the completed study, `results/bindings.json`
+records SHA-256 values for each run's input, points, profile and height result. Regenerate host
+evidence for changed cases before updating the corresponding bindings. The dashboard never starts
+Revit or requests data from outside services.
+
+### Revit 2027 evidence
+
+The signed local diagnostic used Revit 27.4.0.31 with a native threshold of 20,000. Each site used
+a committed transaction inside an individually rolled-back transaction group in a disposable
+project. Verification included bounding box, injective vertex matching, and native property line.
+The exported 1:500 plan and shaded isometric view are for the 1,600 cap. A fitted screen image
+does not preserve print scale. The host rejected one initial terrain profile where four missing
+cells isolated touching slivers. Removing only components without valid sample centers preserved
+the legal boundary and all 2,342 valid samples. Retest measured zero gaps and a maximum difference
+of 8.40 cm at 1,600. A separate property needed 3,402 structural points. At 1,600 all retained
+points were on edges. The pipeline now calls out this condition. The warning was tested offline
+after the live run. The structural priority and default 15,000 budget are unchanged.
+
+Installed Autodesk Revit 2027 SDK XML references, in addition to the earlier disposable check:
+`RevitAPI.xml` documents Element.Geometry, Options, Solid.Faces, Face.Triangulate,
+Mesh.NumTriangles, Mesh.Triangle, MeshTriangle.Vertex, XYZ and UnitUtils.ConvertFromInternalUnits.
+The local probe also used TransactionGroup.Start/RollBack, Transaction.GetFailureHandlingOptions
+and SetFailureHandlingOptions, FailureHandlingOptions.SetFailuresPreprocessor and SetClearAfterRollback,
+PropertyLine.Area, ViewFamilyType.ViewFamily, ViewPlan.Create/GetViewRange/SetViewRange,
+PlanViewRange.SetOffset and PlanViewPlane, View3D.CreateIsometric/SetSectionBox/IsSectionBoxActive,
+View.Scale/CropBox/CropBoxActive/CropBoxVisible/DisplayStyle, BoundingBoxXYZ.Min/Max,
+ImageExportOptions.SetViewsAndSheets, FilePath, ExportRange, ZoomType, PixelSize, FitDirection,
+ImageResolution and PNG formats, and Document.ExportImage. See also the RevitAPIUI references above.
+No diagnostic entry point is included in the product.
+
+Diagnostic builds shared informational version `0.1.0+975333bea1eba7fb91cacda4d93565e3d79fe9c8`
+with local changes. The signed hashes distinguish the actual binaries.
+
+| Pass / assembly | MVID | SHA-256 |
+| --- | --- | --- |
+| 1 / SolidGround.Core.dll | 2b5d76d0-14e4-4296-a38a-1bcd502cb62c | D7B66397FEB9E92A2A2002F89FA22483F94742138C1D6FEBBD026C091141DA69 |
+| 1 / SolidGround.Revit.dll | 3fcb770c-4f77-47af-be93-449160bbd40c | 01DBE42487F298E34C5C3928605B45C2172F5FE39C8EFED43F35D31C4FA8F824 |
+| 2 / SolidGround.Core.dll | 2b5d76d0-14e4-4296-a38a-1bcd502cb62c | 5C4FE334BBCB2C9B132BE2A1EFBF06C04139F87D74158264807CC8ACFC280525 |
+| 2 / SolidGround.Revit.dll | d123e358-65f6-4830-9cc4-c11dee5b2307 | 3B7473E7A67E8E4CBA9AF3146AF29E7A7675BB99DBFEEFEAB6FF541421BA5956 |
+| 3 and 4 / SolidGround.Core.dll | 9cbfc4fa-53b6-4421-91e5-14052faed0ff | 244230D1EF01DB97CBBE2F9BE8FE8D14798745AC05D3BD0DA0B436F5BE099890 |
+| 3 and 4 / SolidGround.Revit.dll | e0b87d9f-4ff3-40e7-9b57-70f6ba5dc9ba | 8C45F2A98BAC196670522DF2A2D184968DB7B34583977685DBF54EF87B2A8DEB |
