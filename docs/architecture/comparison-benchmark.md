@@ -249,6 +249,27 @@ records SHA-256 values for each run's input, points, profile and height result. 
 evidence for changed cases before updating the corresponding bindings. The dashboard never starts
 Revit or requests data from outside services.
 
+### Drawing comparison
+
+The dashboard pairs each original Revit plan with a downloadable SVG review sheet.
+The initial 1,600-point comparison keeps the point set fixed. Switching the new sheet to
+15,000 also changes the model being sampled. The original plan stays at 1,600. No native
+Revit views or project settings are changed. The sheet is a reconstruction from the recorded
+one-meter grid of Revit surface heights. It cannot recover the exact native contour geometry
+between sample centers. The graphic scale and grid north refer to the projected grid.
+
+The parcel outline includes all interior rings. Colors show height from low to high within
+each drawing. High and low tags identify measured grid centers. Hatching shows areas without
+sample support. Contours require four measured corners, use linear edge crossings and resolve
+ambiguous squares by their center value. Every fifth contour is emphasized. The interval
+adapts to relief and says nothing about survey precision. The area and perimeter come from
+the mapped tract, including its exclusions. No setbacks or building footprints are inferred.
+
+Run `node --test scripts/TerrainBench/drawing.test.mjs` to check the drawing calculations.
+Regenerate the dashboard with the command above. Use the example buttons to check steep,
+low-relief, narrow, long, missing-data and multi-ring cases. Export the review CSV to retain
+the chosen drawing budget alongside the drafting assessment.
+
 ### Revit 2027 evidence
 
 The signed local diagnostic used Revit 27.4.0.31 with a native threshold of 20,000. Each site used

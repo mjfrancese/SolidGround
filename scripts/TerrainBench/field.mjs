@@ -103,9 +103,10 @@ for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
  row.relief=s.maximum-s.minimum;
  rows.push(row);
  const path=dir+'data/'+code+'.js';
- const changed=[site+file,out+file,secondary+'.json'].some(p=>fs.existsSync(p)&&(!fs.existsSync(path)||fs.statSync(p).mtimeMs>fs.statSync(path).mtimeMs));
- if(changed)write(path,'showGrid('+JSON.stringify(code)+','+JSON.stringify({source,map,native,standardNative})+');');
+ const detail='showGrid('+JSON.stringify(code)+','+JSON.stringify({source,map,native,standardNative})+');';
+ if(!fs.existsSync(path)||fs.readFileSync(path,'utf8')!==detail)write(path,detail);
 }
 write(dir+'index.js','receive('+JSON.stringify(rows)+');');
-fs.copyFileSync('scripts/TerrainBench/field.html',dir+'dashboard.html');
+const template=fs.readFileSync('scripts/TerrainBench/field.html','utf8');
+write(dir+'dashboard.html',template.replace('/* DRAWING */',()=>fs.readFileSync('scripts/TerrainBench/drawing.js','utf8')));
 console.log(rows.length,'attempted,',rows.filter(r=>r.native).length,'native,',rows.filter(r=>r.standardNative).length,'standard native,',rows.filter(r=>r.context).length,'context');
