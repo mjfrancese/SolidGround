@@ -12,7 +12,9 @@ public sealed class BuildingOutlineSourceTests
     [Fact]
     public async Task AcquiresAndClipsSyntheticPolygonWithoutSendingTheDisplayBounds()
     {
-        const string manifest = "Location,QuadKey,Url,Size,UploadDate\nSynthetic,023111113,https://bfppub.z5.web.core.windows.net/2026-08-13/global-buildings.geojsonl/RegionName=Synthetic/quadkey=023111113/part-synthetic.csv.gz,100B,2026-08-13\n";
+        // The source caches manifests by digest across instances. Use a distinct tile URL here
+        // so this test always observes both requests, regardless of test order.
+        const string manifest = "Location,QuadKey,Url,Size,UploadDate\nSynthetic,023111113,https://bfppub.z5.web.core.windows.net/2026-08-13/global-buildings.geojsonl/RegionName=Synthetic/quadkey=023111113/part-synthetic-clip.csv.gz,100B,2026-08-13\n";
         const string feature = """{"type":"Feature","properties":{"height":999,"address":"must-not-escape"},"geometry":{"type":"Polygon","coordinates":[[[-90.05,40.01],[-90.01,40.01],[-90.01,40.03],[-90.05,40.03],[-90.05,40.01]]]}}""";
         var handler = new FakeHttpMessageHandler(request => request.RequestUri!.Host == "bfppub.blob.core.windows.net"
             ? TextResponse(HttpStatusCode.OK, manifest)
