@@ -240,8 +240,26 @@ internal static partial class SiteDrawing
                     : Parts(display).Chunk(48);
                 foreach (var batch in batches) Fill(batch);
                 if (suffix == "S" && layer.Count > 0) slopeLayers.Push(layer);
+                bool Split(N.Polygon polygon)
+                {
+                    var box = polygon.EnvelopeInternal;
+                    double split = Math.Round(box.Centre.Y, 2);
+                    if (split <= box.MinY || split >= box.MaxY) return false;
+                    foreach (var range in new[] { (box.MinY, split), (split, box.MaxY) })
+                    {
+                        var clip = polygon.Factory.ToGeometry(new N.Envelope(box.MinX, box.MaxX, range.Item1, range.Item2));
+                        var piece = NetTopologySuite.Precision.GeometryPrecisionReducer.Reduce(polygon.Intersection(clip), precision);
+                        foreach (var part in Parts(piece)) Fill([part]);
+                    }
+                    return true;
+                }
                 void Fill(N.Polygon[] batch)
                 {
+                    // Touching shell/hole vertices are already isolated by
+                    // Neighborhoods. Split them before allocating Revit curves.
+                    if (suffix == "S" && batch.Length == 1 && batch[0].NumInteriorRings > 0 &&
+                        batch[0].Coordinates.Distinct().Count() < batch[0].NumPoints - batch[0].NumInteriorRings - 1 &&
+                        Split(batch[0])) return;
                     var loops = new List<CurveLoop>();
                     foreach (var member in batch)
                     foreach (var ring in member.InteriorRings.Prepend(member.ExteriorRing))
@@ -268,17 +286,7 @@ internal static partial class SiteDrawing
                     }
                     catch (Autodesk.Revit.Exceptions.ArgumentException) when (batch[0].NumPoints > 4)
                     {
-                        var polygon = batch[0];
-                        // Revit rejects a hole touching its shell at one grid corner.
-                        var box = polygon.EnvelopeInternal;
-                        double split = Math.Round(box.Centre.Y, 2);
-                        if (split <= box.MinY || split >= box.MaxY) throw;
-                        foreach (var range in new[] { (box.MinY, split), (split, box.MaxY) })
-                        {
-                            var clip = polygon.Factory.ToGeometry(new N.Envelope(box.MinX, box.MaxX, range.Item1, range.Item2));
-                            var piece = NetTopologySuite.Precision.GeometryPrecisionReducer.Reduce(polygon.Intersection(clip), precision);
-                            foreach (var part in Parts(piece)) Fill([part]);
-                        }
+                        if (!Split(batch[0])) throw;
                         return;
                     }
                     region.SetLineStyleId(invisible);

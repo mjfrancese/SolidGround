@@ -756,3 +756,57 @@ the maximum discrepancy from measured areas fell from 1.35 to 1.33 sq ft.
 PDF render comparisons against the new full redraw differed at 929,
 0 and 143 pixels out of 1,196,800 respectively, all at color transitions.
 The new local cuts intentionally differ from the former parcel-wide cuts.
+
+### First edit after the source grid
+
+A first shape edit switches from slope samples on the original grid
+to samples on the Revit top faces. Across three saved models none of
+the new 651, 394 and 288 native region batches matched an original
+batch by fill type and complete edge set. Reusing by proximity would
+leave incorrect grades. These edits still require a full drawing.
+
+For a slope polygon whose hole touches another ring at a vertex,
+apply the existing horizontal split before allocating native lines.
+Subtract one closing point per ring when counting distinct vertices.
+The same split function handles Revit rejections, and an unsplittable
+polygon still goes through native validation. The precision grid,
+smoothing, classification and subsequent matching rules are unchanged.
+
+The installed Revit 2027 SDK RevitAPI.xml describes the nonintersecting
+loop requirement for FilledRegion.Create(Document, ElementId, ElementId,
+IList<CurveLoop>), CurveLoop.Append, Line.CreateBound, and the readback
+methods FilledRegion.GetBoundaries and Curve.GetEndPoint. An isolated
+experiment with NurbSpline.CreateCurve(Int32, IList<Double>, IList<XYZ>)
+failed the drawing comparison. Revit rejected interior knots for the
+linear chain. Cubic chains changed the returned segment sets and PDF
+interiors. Neither representation is used in the add-in.
+
+The local Revit 2027.4 measurements used three independent opens per
+build and site. Each applied a uniform 5 ft lift and then raised the
+same recorded vertex by 1 ft, timing through commit. In the first
+repeat on each site a separate instrumented redraw checked sample
+classes and areas outside the timer. The probe also saved, reopened,
+read the native geometry again and ran a second 2 ft edit. Model
+creation was timed separately with the same inputs and template.
+
+First-edit seconds, previous to candidate (median, worst):
+
+| Model | Previous runs | Candidate runs | Previous median, worst | Candidate median, worst |
+| --- | --- | --- | --- | --- |
+| SG-001 | 22.260, 21.857, 21.267 | 21.076, 20.481, 19.942 | 21.857, 22.260 | 20.481, 21.076 |
+| SG-002 | 11.807, 11.931, 12.330 | 11.607, 12.005, 11.441 | 11.931, 12.330 | 11.607, 12.005 |
+| SG-005 | 7.650, 8.226, 8.248 | 7.469, 7.353, 7.497 | 8.226, 8.248 | 7.469, 7.497 |
+
+Only three of nine candidate edits finished under ten seconds. On the
+separate SG-001 redraw, preparation through surface sampling took 0.78 s,
+cleanup through deletion 1.72 s, smoothing and setup 0.06 s, band drawing
+11.78 s and remaining graphics through regeneration 0.78 s. These timings
+exclude the outer terrain transaction and are not additive to the edit
+times. Single checks of creation, reopen and the next edit were all
+slightly faster. The runs are local observations, not performance guarantees.
+
+The nine candidate first edits matched reference native band areas and
+all typed boundary segments at eight decimal feet. No sample class
+changed at the 16,311 locations checked. All twelve rendered comparisons
+(first edit, full redraw, reopen and next edit for each site) matched
+pixel for pixel. SG-005 retained the same two warnings in both builds.
