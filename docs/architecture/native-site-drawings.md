@@ -1,4 +1,4 @@
-# Native site drawings for Revit 2027
+﻿# Native site drawings for Revit 2027
 
 After a successful parcel creation, **Create site drawing** writes a compact
 `Site.rvt` and a single-sheet `Site.pdf` under a unique subfolder of the export
@@ -43,7 +43,7 @@ Site - Site plan. The installed updater refits the two presentation views,
 rebuilds colors, selects the matching family legend, and refreshes area,
 relief, range, contour labels, spots and scale graphics on terrain or
 parcel geometry changes. Generated annotations are replaced on refresh.
-Keep manual annotations separate. The retained count describes creation.
+Keep manual annotations separate. The point counts and warning count describe creation.
 Manual viewport or scale changes do not trigger a refresh. Changes made
 without the updater may leave the display stale. The original project,
 previously generated files and PDFs have no live link to this RVT.
@@ -403,8 +403,9 @@ Its header, rules, fixed headings and color swatches are family elements.
 Instance visibility parameters select one of one through eight swatches.
 With at most 32 minor intervals and five per band, an unaligned range
 can intersect at most eight bands. The sheet number, numeric labels and
-leaders are project annotations. The plan and shaded view use one derived
-Generic Model DirectShape. Exclude it from takeoffs. It is hidden in the
+leaders are project annotations. The plan and shaded view use two derived
+Generic Model DirectShapes for the colored mesh with fine contours and
+the darker index curves. Exclude both from takeoffs. They are hidden in the
 other existing plan and 3D views. New views can show both surfaces.
 The original editable toposolid retains the source provenance.
 Near-vertical skirt triangles can have tiny positive projected area.
@@ -442,3 +443,30 @@ each. The diagnostic exercised sheet composition and edits, not a
 ribbon click, acquisition or an existing client project. The local
 family and template are education-license outputs for noncommercial
 review and remain outside the repository.
+
+## Native sheet layout revision
+
+The 3D inset fits the actual mesh projected onto the view axes. The
+section box can extend beyond the printed landform in a rotated view.
+Spot leaders prefer white space outside the terrain. Index labels start
+near the center of the crossing segments and avoid spot labels and edges.
+The graphic key, north arrow and header are title block linework and text.
+The project supplies the CRS, point cap, source count, retained count and
+creation warnings. The parcel perimeter sums the lengths of all sketch
+rings in the selected foot definition. Earlier generated sheets keep
+their original family and single display object when edited.
+
+Additional API references verified in the installed Revit 2027.4
+RevitAPI.xml include Categories.NewSubcategory, Category.LineColor,
+SetLineWeight and GetGraphicsStyle, CurveElement.LineStyle,
+FilledRegion.GetValidLineStyleIdsForFilledRegion and SetLineStyleId,
+GraphicsStyleType.Projection, HorizontalTextAlignment.Right, Curve.Length,
+Document.GetWarnings, View.RightDirection and UpDirection and XYZ.DotProduct.
+
+The installed revision was checked on six disposable Revit 2027.4 models.
+The original and reopened color sheet renders matched pixel for pixel at
+1,360 by 880. The installed updater refreshed spot heights after five-foot
+moves, and point edits and parcel moves committed. Two models kept two
+existing off-axis warnings apiece. The full projected viewport bounds
+include blank space beyond the 3D panel, so inspect the visible landform
+in the export when evaluating the inset.

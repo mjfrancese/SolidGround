@@ -54,18 +54,27 @@ internal static class SiteDrawing
             for (int i = 0; i < 4; i++) loop.Append(Line.CreateBound(corners[i], corners[(i + 1) % 4]));
             var fill = FilledRegion.Create(doc, type.Id, sheet.Id, [loop]);
 
+            var invisible = FilledRegion.GetValidLineStyleIdsForFilledRegion(doc)
+                .FirstOrDefault(id => doc.GetElement(id).Name.Contains("Invisible", StringComparison.OrdinalIgnoreCase));
+            if (invisible != null) fill.SetLineStyleId(invisible);
             return fill;
         }
-        internal void Note(double x, double y, string value, ElementId? style = null, bool center = false)
+        internal void Note(double x, double y, string value, ElementId? style = null, bool center = false, bool right = false)
         {
             using var options = new TextNoteOptions(style ?? regular) { VerticalAlignment = VerticalTextAlignment.Middle };
             if (center) options.HorizontalAlignment = HorizontalTextAlignment.Center;
+            if (right) options.HorizontalAlignment = HorizontalTextAlignment.Right;
             Ids.Add(TextNote.Create(doc, sheet.Id, Paper(x, y), value, options).UniqueId);
         }
-        internal void Rule(double x, double y, double u, double v)
+        internal void Rule(double x, double y, double u, double v, GraphicsStyle? pen = null, int weight = 1)
         {
             var line = Line.CreateBound(Paper(x, y), Paper(u, v));
-            Ids.Add((doc.IsFamilyDocument ? doc.FamilyCreate.NewDetailCurve(sheet, line) : doc.Create.NewDetailCurve(sheet, line)).UniqueId);
+            var curve = doc.IsFamilyDocument ? doc.FamilyCreate.NewDetailCurve(sheet, line) : doc.Create.NewDetailCurve(sheet, line);
+            if (pen != null) curve.LineStyle = pen;
+            if (!doc.IsFamilyDocument)
+                sheet.SetElementOverrides(curve.Id, new OverrideGraphicSettings()
+                    .SetProjectionLineColor(new Color(19, 62, 61)).SetProjectionLineWeight(weight));
+            Ids.Add(curve.UniqueId);
         }
     }
 
@@ -88,33 +97,63 @@ internal static class SiteDrawing
                 style.get_Parameter(BuiltInParameter.TEXT_STYLE_BOLD).Set(bold ? 1 : 0);
                 return style.Id;
             }
-            var regular = Style("SG - Note", .09, false);
-            var bold = Style("SG - Heading", .115, true);
-            var title = Style("SG - Title", .20, true);
-            var white = Style("SG - White", .29, true);
+            var regular = Style("SG - Note", .105, false);
+            var bold = Style("SG - Heading", .116, true);
+            var title = Style("SG - Title", .185, true);
+            var white = Style("SG - White", .265, true);
             doc.GetElement(white).get_Parameter(BuiltInParameter.LINE_COLOR).Set(250 + 253 * 256 + 248 * 65536);
             doc.GetElement(white).get_Parameter(BuiltInParameter.TEXT_BACKGROUND).Set(1);
             foreach (var style in new[] { regular, bold, title })
                 doc.GetElement(style).get_Parameter(BuiltInParameter.LINE_COLOR).Set(19 + 62 * 256 + 61 * 65536);
             var ink = new SheetInk(doc, sheet, regular);
-            ink.Note(.65, 10.23, "Existing terrain", white);
             var green = new Color(19, 62, 61);
+            var orange = new Color(204, 71, 30);
+            GraphicsStyle Pen(string name, Color color, int weight)
+            {
+                var category = doc.Settings.Categories.NewSubcategory(doc.OwnerFamily.FamilyCategory, name);
+                category.LineColor = color;
+                category.SetLineWeight(weight, GraphicsStyleType.Projection);
+                return category.GetGraphicsStyle(GraphicsStyleType.Projection);
+            }
+            var frame = Pen("SG - Frame", green, 3);
+            var divider = Pen("SG - Divider", new Color(187, 202, 196), 1);
+            var boundary = Pen("SG - Property", orange, 6);
+            var minor = Pen("SG - Minor", new Color(118, 142, 132), 1);
+            var secondary = Style("SG - Subtitle", .137, true);
+            doc.GetElement(secondary).get_Parameter(BuiltInParameter.LINE_COLOR).Set(190 + 220 * 256 + 215 * 65536);
+            doc.GetElement(secondary).get_Parameter(BuiltInParameter.TEXT_BACKGROUND).Set(1);
+            var accent = Style("SG - Accent", .11, true);
+            doc.GetElement(accent).get_Parameter(BuiltInParameter.LINE_COLOR).Set(204 + 71 * 256 + 30 * 65536);
+            ink.Note(.64, 10.23, "Existing terrain", white);
+            ink.Note(4.13, 10.20, "SOLIDGROUND    /    SITE FORM", secondary);
             ink.Block(.36, 9.82, 16.28, .82, green);
-            ink.Rule(.36, .36, 16.64, .36);
-            ink.Rule(.36, .36, .36, 9.82);
-            ink.Rule(16.64, .36, 16.64, 9.82);
-            ink.Rule(.36, 1.02, 16.64, 1.02);
-            ink.Rule(11.46, 1.02, 11.46, 9.82);
-            foreach (double y in new[] { 6.05, 4.93, 3.16, 2.12 }) ink.Rule(11.46, y, 16.64, y);
-            ink.Note(.64, 9.47, "01  /  ELEVATION PLAN", bold);
-            ink.Note(11.74, 9.47, "02  /  LANDFORM", bold);
-            ink.Note(15.95, 9.47, "NTS");
-            ink.Note(11.74, 5.77, "TRACT AREA", bold);
-            ink.Note(14.44, 5.77, "RELIEF", bold);
-            ink.Note(11.74, 2.85, "Orange    /    Property boundary", bold);
-            ink.Note(11.74, 2.46, "HI + LO    /    Modeled surface elevations");
-            ink.Note(11.74, 1.88, "MODEL    /    SOURCE SAMPLES", bold);
-            ink.Note(12.62, .69, "SITE FORM ONLY   /   NOT A SURVEY", bold);
+            ink.Rule(.36, .36, 16.64, .36, frame);
+            ink.Rule(.36, .36, .36, 9.82, frame);
+            ink.Rule(16.64, .36, 16.64, 9.82, frame);
+            ink.Rule(.36, 1.02, 16.64, 1.02, frame);
+            ink.Rule(11.46, 1.02, 11.46, 9.82, frame);
+            foreach (double y in new[] { 6.05, 4.88, 3.12, 2.09 }) ink.Rule(11.77, y, 16.33, y, divider);
+            ink.Note(.64, 9.46, "01  /  ELEVATION PLAN", bold);
+            ink.Note(11.77, 9.46, "02  /  LANDFORM", bold);
+            ink.Note(16.33, 9.46, "NTS", bold, right: true);
+            ink.Note(11.77, 5.75, "TRACT AREA", bold);
+            ink.Note(14.52, 5.75, "RELIEF", bold);
+            ink.Rule(11.80, 2.81, 12.24, 2.81, boundary);
+            ink.Rule(14.21, 2.81, 14.65, 2.81, frame);
+            ink.Rule(11.80, 2.41, 12.24, 2.41, minor);
+            ink.Note(12.35, 2.81, "Tract boundary", bold);
+            ink.Note(14.76, 2.81, "Index contour", bold);
+            ink.Note(12.35, 2.41, "Minor contour");
+            ink.Note(14.21, 2.41, "HI / LO", bold);
+            ink.Note(14.94, 2.41, "Spot heights");
+            ink.Note(16.33, .69, "SITE REVIEW ONLY   /   NOT A SURVEY", accent, right: true);
+            ink.Note(10.82, 9.48, "N", bold, true);
+            ink.Rule(10.82, 9.27, 10.70, 8.88, frame);
+            ink.Rule(10.82, 9.27, 10.94, 8.88, frame);
+            ink.Rule(10.70, 8.88, 10.82, 8.98, frame);
+            ink.Rule(10.94, 8.88, 10.82, 8.98, frame);
+            ink.Rule(10.82, 9.27, 10.82, 8.98, frame);
+            ink.Note(10.82, 8.69, "GRID", regular, true);
 
             var fm = doc.FamilyManager;
             if (fm.CurrentType == null) fm.NewType("ANSI B");
@@ -177,10 +216,10 @@ internal static class SiteDrawing
             style.get_Parameter(BuiltInParameter.TEXT_STYLE_BOLD).Set(bold ? 1 : 0);
             return style.Id;
         }
-        var regular = Style("SG - Note", .09, false);
-        var bold = Style("SG - Heading", .115, true);
-        var title = Style("SG - Title", .20, true);
-        var white = Style("SG - White", .29, true);
+        var regular = Style("SG - Note", .105, false);
+        var bold = Style("SG - Heading", .116, true);
+        var title = Style("SG - Title", .185, true);
+        var white = Style("SG - White", .265, true);
         doc.GetElement(white).get_Parameter(BuiltInParameter.LINE_COLOR).Set(250 + 253 * 256 + 248 * 65536);
         doc.GetElement(white).get_Parameter(BuiltInParameter.TEXT_BACKGROUND).Set(1);
         foreach (var style in new[] { regular, bold, title })
@@ -318,13 +357,18 @@ internal static class SiteDrawing
         sheet.SheetNumber = number;
         var ink = new SheetInk(doc, sheet, regular);
         var white = All<TextNoteType>().Single(t => t.Name == "SG - White").Id;
-        ink.Note(14.78, 10.23, number, white);
-        ink.Note(.65, .69, source.Length <= 98 ? source : "See embedded terrain provenance for source details.");
+        ink.Note(16.33, 10.23, number, white, right: true);
+        ink.Note(11.77, 1.80, $"MODEL    /    {payload.Provenance.SimplificationRequest.PointBudget:N0} POINT CAP", bold);
+        ink.Note(11.77, 1.45, $"{points.Count:N0} retained  /  {payload.Provenance.OriginalPointCount:N0} source points", bold);
+        ink.Note(11.10, 1.45, frame.ProjectedHorizontalReference.CoordinateReferenceSystem.ToString(), bold, right: true);
+        ink.Note(.65, .69, source.Length <= 85 ? source : "See embedded terrain provenance for source details.");
         if (hasMissingData) ink.Note(3.5, 9.47, "PARTIAL COVERAGE    /    Missing elevations do not indicate flat ground.", bold);
         plan.DisplayStyle = DisplayStyle.FlatColors;
         var surface = DirectShape.CreateElement(doc, new ElementId(BuiltInCategory.OST_GenericModel));
         surface.ApplicationId = SiteState.Key;
-        plan.SetElementOverrides(parcel.Id, new OverrideGraphicSettings().SetProjectionLineColor(new Color(204, 71, 30)).SetProjectionLineWeight(5));
+        var indexLines = DirectShape.CreateElement(doc, new ElementId(BuiltInCategory.OST_GenericModel));
+        indexLines.ApplicationId = "SolidGround.IndexContours";
+        plan.SetElementOverrides(parcel.Id, new OverrideGraphicSettings().SetProjectionLineColor(new Color(204, 71, 30)).SetProjectionLineWeight(6));
         if (parcel.CanBeHidden(iso)) iso.HideElements([parcel.Id]);
         doc.Regenerate();
         var planPort = Viewport.Create(doc, sheet.Id, plan.Id, Paper(5.94, 5.48));
@@ -337,16 +381,24 @@ internal static class SiteDrawing
             if (view.Id == plan.Id || view.Id == iso.Id)
             {
                 view.HideElements([top.Id]);
-                view.SetElementOverrides(surface.Id, new OverrideGraphicSettings().SetProjectionLineWeight(1).SetProjectionLineColor(new Color(80, 108, 98)));
+                view.SetElementOverrides(indexLines.Id, new OverrideGraphicSettings()
+                    .SetProjectionLineWeight(view.Id == plan.Id ? 4 : 2).SetProjectionLineColor(new Color(38, 85, 73)));
+                view.SetElementOverrides(surface.Id, new OverrideGraphicSettings().SetProjectionLineWeight(1).SetProjectionLineColor(new Color(118, 142, 132)));
             }
-            else if (surface.CanBeHidden(view)) view.HideElements([surface.Id]);
+            else if (surface.CanBeHidden(view)) view.HideElements([surface.Id, indexLines.Id]);
         }
         var state = new SiteState(top.UniqueId, parcel.UniqueId, sheet.UniqueId, planPort.UniqueId, isoPort.UniqueId,
-            datum, unit, frame.VerticalReference.Datum.ToString(), points.Count, []);
+            datum, unit, frame.VerticalReference.Datum.ToString(), points.Count, [], indexLines.UniqueId);
         var result = Refresh(doc, top, parcel, sheet, surface, state);
         StartingViewSettings.GetStartingViewSettings(doc).ViewId = sheet.Id;
         if (tx.Commit() != TransactionStatus.Committed || failures.HasBlockingFailure)
             throw new InvalidOperationException(string.Join(" / ", failures.Messages));
+        using var details = new Transaction(doc, "Record site drawing creation warnings");
+        details.Start();
+        int warningCount = doc.GetWarnings().Count;
+        ink.Note(16.33, 1.80, $"{warningCount} warning{(warningCount == 1 ? "" : "s")} at creation", regular, right: true);
+        if (details.Commit() != TransactionStatus.Committed)
+            throw new InvalidOperationException("Could not record site drawing warnings.");
         return result with { Warnings = failures.Messages.ToArray() };
     }
 
@@ -372,7 +424,8 @@ internal static class SiteDrawing
         double lower = Elevation(lo), upper = Elevation(hi);
         double interval = Interval(upper - lower), step = interval * 5;
         int first = (int)Math.Floor(lower / step), count = (int)Math.Floor(upper / step) - first + 1;
-        var candidates = ElevationBands.Draw(doc, surface, triangles, p => Elevation(p) / step, first, count);
+        var indexLines = state.IndexLines is null ? null : doc.GetElement(state.IndexLines) as DirectShape;
+        var candidates = ElevationBands.Draw(doc, surface, indexLines, triangles, p => Elevation(p) / step, first, count);
         var box = top.get_BoundingBox(null);
         var pb = parcel.get_BoundingBox(null);
         double x0 = Math.Min(box.Min.X, pb.Min.X), x1 = Math.Max(box.Max.X, pb.Max.X);
@@ -413,54 +466,82 @@ internal static class SiteDrawing
             var span = outline.MaximumPoint - outline.MinimumPoint;
             return (span.X * 12, span.Y * 12);
         }
-        var ib = Extent(isoPort);
-        iso.Scale = (int)Math.Ceiling(iso.Scale * Math.Max(ib.W / 4.75, ib.H / 3.07));
+        // Fit the projected landform itself. The section box includes unused corner space.
+        var projected = triangles.SelectMany(t => new[] { t.A, t.B, t.C }).ToArray();
+        (double Min, double Max) Span(XYZ axis)
+        {
+            var values = projected.Select(p => p.DotProduct(axis)).ToArray();
+            return (values.Min(), values.Max());
+        }
+        var horizontal = Span(iso.RightDirection);
+        var vertical = Span(iso.UpDirection);
+        iso.Scale = (int)Math.Ceiling(12 * Math.Max((horizontal.Max - horizontal.Min) / 4.17, (vertical.Max - vertical.Min) / 2.84));
         doc.Regenerate();
         planPort.SetBoxCenter(Paper(5.94, 5.48));
-        isoPort.SetBoxCenter(Paper(13.98, 7.68));
+        isoPort.SetBoxCenter(Paper(14.05, 7.66));
+        doc.Regenerate();
+        var center = (bounds.Min + bounds.Max) * .5;
+        var dx = (horizontal.Min + horizontal.Max) * .5 - center.DotProduct(iso.RightDirection);
+        var dy = (vertical.Min + vertical.Max) * .5 - center.DotProduct(iso.UpDirection);
+        isoPort.SetBoxCenter(Paper(14.05, 7.66) - new XYZ(dx, dy, 0) / iso.Scale);
         doc.Regenerate();
         var a = Extent(planPort);
-        ib = Extent(isoPort);
+        var ib = Extent(isoPort);
         var model = plan.GetModelToProjectionTransforms().Single().GetModelToProjectionTransform();
         var page = planPort.GetProjectionToSheetTransform();
         XYZ Map(XYZ p) => page.OfPoint(model.OfPoint(p));
         double scaleError = Math.Abs(Map(lo).DistanceTo(Map(lo + new XYZ(Feet(10), 0, 0))) * plan.Scale - Feet(10));
         var ink = new SheetInk(doc, sheet, regular);
-        ink.Note(11.74, 5.37, $"{parcel.Area * Math.Pow(ToFeet(1), 2):N0} sq ft", title);
-        ink.Note(14.44, 5.37, $"{upper - lower:N2} ft", title);
-        ink.Note(11.74, 4.62, unit == LengthUnit.UsSurveyFoot ? "ELEVATION   /   U.S. SURVEY FT" : "ELEVATION   /   INTERNATIONAL FT", bold);
-        ink.Note(15.48, 4.62, state.Vertical);
+        ink.Note(11.77, 5.41, $"{parcel.Area * Math.Pow(ToFeet(1), 2):N0} sq ft", title);
+        ink.Note(14.52, 5.41, $"{upper - lower:N2} ft", title);
+        ink.Note(11.77, 4.57, unit == LengthUnit.UsSurveyFoot ? "ELEVATION   /   U.S. SURVEY FT" : "ELEVATION   /   INTERNATIONAL FT", bold);
+        if (state.IndexLines is null)
+        {
+            ink.Note(15.48, 4.62, state.Vertical);
+            ink.Note(11.74, 1.47, $"{state.Retained:N0} retained at creation    /    {lower:F2} to {upper:F2} ft");
+            ink.Note(10.85, 9.48, "N", bold, true);
+            ink.Rule(10.85, 9.30, 10.85, 8.97);
+            ink.Rule(10.85, 9.30, 10.76, 9.06);
+            ink.Rule(10.85, 9.30, 10.94, 9.06);
+            ink.Note(10.85, 8.81, "GRID", regular, true);
+        }
+        else ink.Note(14.52, 5.11, state.Vertical);
         var block = Collect<FamilyInstance>(doc).Single(f => f.OwnerViewId == sheet.Id && f.Symbol.FamilyName == TitleBlockName);
         for (int n = 1; n <= 8; n++) block.LookupParameter($"SG Bands {n}").Set(count == n ? 1 : 0);
         for (int i = 0; i <= count; i++)
         {
-            if (count > 5 && Math.Max(Math.Abs(first * step), Math.Abs((first + count) * step)) >= 1000 && i % 2 != 0 && i != count) continue;
+
             ink.Note(11.85 + i * 4.4 / count, 3.84, $"{(first + i) * step:0.##}", regular, true);
         }
-        ink.Note(11.74, 3.46, $"{interval:0.##} ft contours    /    {step:0.##} ft color breaks", bold);
-        ink.Note(11.74, 1.47, $"{state.Retained:N0} retained at creation    /    {lower:F2} to {upper:F2} ft");
-        ink.Note(3.42, 1.58, $"1 in = {plan.Scale / 12} ft    /    17 x 11 in", bold);
-        ink.Note(10.85, 9.48, "N", bold, true);
-        ink.Rule(10.85, 9.30, 10.85, 8.97);
-        ink.Rule(10.85, 9.30, 10.76, 9.06);
-        ink.Rule(10.85, 9.30, 10.94, 9.06);
-        ink.Note(10.85, 8.81, "GRID", regular, true);
-        double bar = new[] { 1d, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000 }.Last(v => ToInternal(v) * 12 / plan.Scale < 2.3);
+        ink.Note(11.77, 3.46, $"{interval:0.##} ft contours    /    {step:0.##} ft index and color breaks", bold);
+        ink.Note(3.12, 1.65, $"1 in = {plan.Scale / 12} ft", bold);
+        ink.Note(3.12, 1.40, "17 × 11 in  /  Actual size");
+        double bar = new[] { 1d, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000 }.Last(v => ToInternal(v) * 12 / plan.Scale < 2.15);
         double length = ToInternal(bar) * 12 / plan.Scale;
-        ink.Rule(.77, 1.81, .77 + length, 1.81);
-        foreach (double x in new[] { .77, .77 + length / 2, .77 + length }) ink.Rule(x, 1.76, x, 1.89);
-        ink.Note(.77, 1.59, "0", regular, true);
-        ink.Note(.77 + length, 1.59, $"{bar} ft", regular, true);
+        ink.Rule(.77, 1.62, .77 + length / 2, 1.62, weight: 9);
+        ink.Rule(.77 + length / 2, 1.62, .77 + length, 1.62, weight: 2);
+        ink.Note(.77 + length / 2, 1.39, $"{bar / 2:0.##}", regular, true);
+        foreach (double x in new[] { .77, .77 + length / 2, .77 + length }) ink.Rule(x, 1.56, x, 1.72);
+        ink.Note(.77, 1.39, "0", regular, true);
+        ink.Note(.77 + length, 1.39, $"{bar} ft", regular, true);
         var edgeCounts = new Dictionary<(XYZ, XYZ), int>(new EdgeComparer());
         foreach (var (a1, b1, c1) in faces)
             foreach (var edge in new[] { (a1, b1), (b1, c1), (c1, a1) })
                 edgeCounts[edge] = edgeCounts.GetValueOrDefault(edge) + 1;
-        var edges = edgeCounts.Where(e => e.Value == 1).Select(e => (Map(e.Key.Item1), Map(e.Key.Item2))).ToList();
+        var outline = edgeCounts.Where(e => e.Value == 1).Select(e => (u: Map(e.Key.Item1), v: Map(e.Key.Item2))).ToArray();
+        var edges = outline.ToList();
 
         var sketch = (Sketch)doc.GetElement(parcel.SketchId);
+        double perimeter = 0;
         foreach (CurveArray ring in sketch.Profile)
             foreach (Curve curve in ring)
+            {
+                perimeter += curve.Length;
                 edges.Add((Map(curve.GetEndPoint(0)), Map(curve.GetEndPoint(1))));
+            }
+        if (state.IndexLines != null) ink.Note(11.77, 5.11, $"{ToFeet(perimeter):N1} ft perimeter");
+        bool Inside(double x, double y) => outline
+            .Count(e => (e.u.Y * 12 > y) != (e.v.Y * 12 > y) && x < 12 * e.u.X + (y - 12 * e.u.Y) * (e.v.X - e.u.X) / (e.v.Y - e.u.Y)) % 2 == 1;
         bool Clear(double x, double y, double halfWidth)
         {
             foreach (var (u, v) in edges)
@@ -488,14 +569,17 @@ internal static class SiteDrawing
                             where tx is > 1.04 and < 10.77 && ty is > 2.05 and < 9.15
                             where !(tx > 10.05 && ty > 8.55)
                             where occupied.All(o => Math.Abs(o.X - tx) > 1.18 || Math.Abs(o.Y - ty) > .36)
-                            where Clear(tx, ty, .55)
-                            orderby rise + run + (direction == side ? 0 : .4)
+                            where Clear(tx, ty, .62)
+                            orderby (Inside(tx, ty) ? 3 : 0) + rise + run + (direction == side ? 0 : .4)
                             select (tx, ty, sign);
             var label = positions.First();
-            ink.Rule(x - .047, y, x + .047, y);
-            ink.Rule(x, y - .047, x, y + .047);
-            ink.Rule(x, y, label.tx - label.sign * .49, label.ty);
-            ink.Note(label.tx, label.ty, text, regular, true);
+            ink.Rule(x - .047, y, x + .047, y, weight: 4);
+            ink.Rule(x, y - .047, x, y + .047, weight: 4);
+            var halfWidth = .39 + .05 * (text.Length - 8);
+            var elbow = label.tx - label.sign * (halfWidth + .18);
+            ink.Rule(x, y, elbow, label.ty, weight: 2);
+            ink.Rule(elbow, label.ty, label.tx - label.sign * halfWidth, label.ty, weight: 2);
+            ink.Note(label.tx, label.ty, text, bold, true);
             occupied.Add((label.tx, label.ty));
             occupied.Add((x, y));
         }
@@ -505,13 +589,13 @@ internal static class SiteDrawing
         int labels = 0;
         foreach (var (k, list) in candidates.OrderBy(pair => pair.Key))
         {
-            var middle = list[list.Count / 2];
+            var middle = list.Aggregate(XYZ.Zero, (sum, p) => sum + p) / list.Count;
             foreach (var pt in list.OrderBy(p => p.DistanceTo(middle)))
             {
                 var m = Map(pt);
                 double x = m.X * 12, y = m.Y * 12;
-                if (!Clear(x, y, .38) || occupied.Any(o => Math.Abs(x - o.X) < 1.12 && Math.Abs(y - o.Y) < .48)) continue;
-                ink.Note(x, y, (k * 5 * interval).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), regular, true);
+                if (!Clear(x, y, .43) || occupied.Any(o => Math.Abs(x - o.X) < 1.12 && Math.Abs(y - o.Y) < .48)) continue;
+                ink.Note(x, y, (k * 5 * interval).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), bold, true);
                 occupied.Add((x, y));
                 labels++;
                 break;

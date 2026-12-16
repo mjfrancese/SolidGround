@@ -27,7 +27,7 @@ internal sealed class SiteUpdater(AddInId id) : IUpdater
 }
 
 internal sealed record SiteState(string Top, string Parcel, string Sheet, string PlanPort, string IsoPort,
-    double Datum, LengthUnit Unit, string Vertical, int Retained, string[] Ink)
+    double Datum, LengthUnit Unit, string Vertical, int Retained, string[] Ink, string? IndexLines = null)
 {
     internal const string Key = "SolidGround.SiteBands.1";
 }
@@ -62,7 +62,7 @@ internal static class ElevationBands
         return triangles;
     }
 
-    internal static Dictionary<int, List<XYZ>> Draw(Document doc, DirectShape surface,
+    internal static Dictionary<int, List<XYZ>> Draw(Document doc, DirectShape surface, DirectShape? indexLines,
         List<(XYZ A, XYZ B, XYZ C)> triangles, Func<XYZ, double> Band, int start, int bands)
     {
         var candidates = new Dictionary<int, List<XYZ>>();
@@ -99,6 +99,7 @@ internal static class ElevationBands
             builder.OpenConnectedFaceSet(false); builders.Add(id, builder); return builder;
         }
         var curves = new List<GeometryObject>();
+        var major = new List<GeometryObject>();
         double area = 0, bandArea = 0;
         void Add(List<XYZ> poly, ElementId id)
         {
@@ -127,7 +128,13 @@ internal static class ElevationBands
             {
                 var edge = Clip(verts, k / 5d, true).Where(v => Math.Abs(Band(v) - k / 5d) < 1e-7).ToList();
                 if (edge.Count == 2 && edge[0].DistanceTo(edge[1]) > doc.Application.ShortCurveTolerance)
-                { curves.Add(Line.CreateBound(edge[0], edge[1])); if (k % 5 == 0) { if (!candidates.TryGetValue(k / 5, out var list)) candidates[k / 5] = list = []; list.Add(edge[0]); } }
+                {
+                    var line = Line.CreateBound(edge[0], edge[1]);
+                    if (k % 5 != 0) { curves.Add(line); continue; }
+                    major.Add(line);
+                    if (!candidates.TryGetValue(k / 5, out var list)) candidates[k / 5] = list = [];
+                    list.Add((edge[0] + edge[1]) * .5);
+                }
             }
         }
         var objects = new List<GeometryObject>(); bool invalid = false;
@@ -140,6 +147,9 @@ internal static class ElevationBands
 
         if (invalid || Math.Abs(area - bandArea) > 1e-6 * Math.Max(1, area))
             throw new InvalidOperationException("Revit could not build the full elevation display.");
+        // The first family revision used a single display object for all lines.
+        if (indexLines is null) curves.AddRange(major);
+        else indexLines.SetShape(major);
         objects.AddRange(curves);
         surface.SetShape(objects);
         return candidates;
