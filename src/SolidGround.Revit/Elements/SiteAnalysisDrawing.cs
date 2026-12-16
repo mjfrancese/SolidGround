@@ -270,10 +270,11 @@ internal static partial class SiteDrawing
                 string[] labels = ["Under 5%", "5 to <10%", "10 to <20%", "20 to <35%", "35% and up", "Missing support"];
                 ink.Note(11.77, 9.46, "02   |   HORIZONTAL SITE AREA", bold);
                 ink.Note(11.77, 8.95, $"{lot.Area:N0} sq ft", title);
+                var displayBands = SlopeDisplay.Smooth(data.Slope);
                 for (int i = 0; i < labels.Length; i++)
                 {
                     var band = data.Slope.Bands[i];
-                    Paint(band, palette[i]);
+                    Paint(displayBands[i], palette[i]);
                     double y = 8.28 - i * .72;
                     Swatch(y, palette[i]);
                     ink.Note(12.15, y, labels[i], bold);

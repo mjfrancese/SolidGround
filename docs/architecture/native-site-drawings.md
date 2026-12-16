@@ -634,3 +634,27 @@ kept the same keys with no new warnings. The browser schedule exposed
 Mark, Distance, N/S, Bearing, E/W and Comments. The probe exercised the
 installed updater and used the same drawing sources in an isolated build.
 These tests did not cover editing a curve into the sketch or adding pages.
+
+### Slope display boundaries
+
+The source and edited grade maps keep their original samples, directions
+and clipped areas. Only the polygons passed to the native filled regions
+change. At a shared two-color turn, take half a cell along each arm and
+join those points through a shared middle vertex. Balance the triangle
+areas exchanged in each direction for that pair of colors. An unmatched
+pair keeps its original corners. Parcel edges, missing support, clipped
+short arms and junctions remain fixed. Count every ring visiting a vertex
+before selecting corners, including clipped contacts with islands.
+
+The drawn edge between samples is a graphic approximation. Read the
+legend for measured areas. The existing 0.01 ft drawing lattice affects
+the final region outlines. The local probe used FilledRegion.GetBoundaries
+and Curve.GetEndPoint from the installed Revit 2027 SDK (RevitAPI.xml)
+to compare native geometry to the source areas.
+
+In three disposable models all 16,294 parcel sample centers retained their
+grade class and the display polygons preserved each grade area within
+0.00000001 sq ft before drawing precision. The largest absolute difference
+between a reopened native fill total and the corresponding source area
+was 0.91 sq ft. Reopened PDFs matched pre-save renders. A uniform lift
+preserved the grade plan and a point edit changed it in each model.
