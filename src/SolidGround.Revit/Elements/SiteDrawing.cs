@@ -1,4 +1,4 @@
-﻿using Autodesk.Revit.DB;
+using Autodesk.Revit.DB;
 using SolidGround.Core.Exports;
 using SolidGround.Core.Provenance;
 using SolidGround.Core.Units;
@@ -24,16 +24,145 @@ internal static class SiteDrawing
     private static readonly int[] FeetPerInch = [5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 150, 200, 250, 300, 400, 500, 600, 800, 1000];
     private static int Fit(double ratio) => 12 * FeetPerInch.First(s => 12 * s >= ratio);
 
+
+    internal static string TemplatePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SolidGround", "Revit", "SolidGround Site Plan.rte");
+
+    private sealed record Layout(ViewPlan Plan, View3D Iso, ViewSheet Sheet,
+        ElementId Regular, ElementId Bold, ElementId Title);
+
+    private static IEnumerable<T> Collect<T>(Document doc) where T : Element =>
+        new FilteredElementCollector(doc).OfClass(typeof(T)).Cast<T>();
+
+    private sealed class SheetInk(Document doc, ViewSheet sheet, ElementId regular)
+    {
+        internal void Note(double x, double y, string value, ElementId? style = null, bool center = false)
+        {
+            using var options = new TextNoteOptions(style ?? regular) { VerticalAlignment = VerticalTextAlignment.Middle };
+            if (center) options.HorizontalAlignment = HorizontalTextAlignment.Center;
+            TextNote.Create(doc, sheet.Id, Paper(x, y), value, options);
+        }
+        internal void Rule(double x, double y, double u, double v)
+        {
+            var line = Line.CreateBound(Paper(x, y), Paper(u, v));
+            doc.Create.NewDetailCurve(sheet, line);
+        }
+    }
+
+    private static Layout CreateLayout(Document doc, Level level, string number)
+    {
+        var major = new ElementId(BuiltInCategory.OST_ToposolidContours);
+        var minor = new ElementId(BuiltInCategory.OST_ToposolidSecondaryContours);
+        var views = Collect<ViewFamilyType>(doc).ToList();
+        var plan = ViewPlan.Create(doc, views.First(t => t.ViewFamily == ViewFamily.FloorPlan).Id, level.Id);
+        var iso = View3D.CreateIsometric(doc, views.First(t => t.ViewFamily == ViewFamily.ThreeDimensional).Id);
+        plan.Name = "Site - Existing terrain";
+        iso.Name = "Site - Landform";
+        foreach (View view in new View[] { plan, iso })
+        {
+            view.ViewTemplateId = ElementId.InvalidElementId;
+            foreach (var bic in new[] { BuiltInCategory.OST_Levels, BuiltInCategory.OST_Grids,
+                BuiltInCategory.OST_SectionBox, BuiltInCategory.OST_ProjectBasePoint, BuiltInCategory.OST_SharedBasePoint,
+                BuiltInCategory.OST_Viewers, BuiltInCategory.OST_ElevationMarks, BuiltInCategory.OST_ToposolidFoldingLines,
+                BuiltInCategory.OST_ToposolidSplitLines })
+            {
+                var id = new ElementId(bic);
+                if (view.CanCategoryBeHidden(id)) view.SetCategoryHidden(id, true);
+            }
+        }
+        plan.DisplayStyle = DisplayStyle.HLR;
+        iso.DisplayStyle = DisplayStyle.Shading;
+        static OverrideGraphicSettings Pen(byte gray, int weight) => new OverrideGraphicSettings()
+            .SetProjectionLineColor(new Color(gray, gray, gray)).SetProjectionLineWeight(weight);
+        plan.SetCategoryOverrides(major, Pen(60, 3));
+        plan.SetCategoryOverrides(minor, Pen(142, 1));
+        iso.SetCategoryOverrides(major, Pen(64, 2));
+        iso.SetCategoryOverrides(minor, Pen(126, 1));
+        var sheet = ViewSheet.Create(doc, ElementId.InvalidElementId);
+        sheet.SheetNumber = number;
+        sheet.Name = "Existing terrain";
+        var baseText = (TextNoteType)doc.GetElement(doc.GetDefaultElementTypeId(ElementTypeGroup.TextNoteType));
+        ElementId Style(string name, double size, bool bold)
+        {
+            var style = baseText.Duplicate(name);
+            style.get_Parameter(BuiltInParameter.TEXT_FONT).Set("Arial");
+            style.get_Parameter(BuiltInParameter.TEXT_SIZE).Set(size / 12);
+            style.get_Parameter(BuiltInParameter.TEXT_STYLE_BOLD).Set(bold ? 1 : 0);
+            return style.Id;
+        }
+        var regular = Style("SG - Note", .09, false);
+        var bold = Style("SG - Heading", .115, true);
+        var title = Style("SG - Title", .20, true);
+        var ink = new SheetInk(doc, sheet, regular);
+        ink.Rule(.36, .36, 16.64, .36);
+        ink.Rule(16.64, .36, 16.64, 10.64);
+        ink.Rule(16.64, 10.64, .36, 10.64);
+        ink.Rule(.36, 10.64, .36, .36);
+        ink.Rule(.36, 1.32, 16.64, 1.32);
+        ink.Rule(11.46, .36, 11.46, 10.64);
+        ink.Rule(11.46, 6.28, 16.64, 6.28);
+        ink.Rule(11.46, 3.92, 16.64, 3.92);
+        ink.Note(.61, 10.35, "01    /    TERRAIN PLAN", bold);
+        ink.Note(11.74, 10.35, "02    /    LANDFORM", bold);
+        ink.Note(11.74, 5.98, "SITE DATA", bold);
+        ink.Note(11.74, 3.60, "READING THE PLAN", bold);
+        ink.Note(11.74, 3.22, "Heavy outline     Mapped property line");
+        ink.Note(11.74, 2.62, "HI / LO               Retained spot heights");
+        ink.Note(11.74, 2.17, "Site form only. Verify critical heights on site.");
+        ink.Note(11.74, 1.85, "Not a survey or a grading plan.");
+        ink.Note(.62, .91, "EXISTING TERRAIN", title);
+        ink.Note(.62, .56, "SOLIDGROUND    /    SITE REVIEW");
+        ink.Note(5.0, .96, "SOURCE    /    LOCAL GRID", bold);
+        return new(plan, iso, sheet, regular, bold, title);
+    }
+
+    internal static void PrepareTemplate(Document doc)
+    {
+        using var tx = new Transaction(doc, "Set up SolidGround site standards");
+        tx.Start();
+        var units = doc.GetUnits();
+        units.SetFormatOptions(SpecTypeId.Length, new FormatOptions(UnitTypeId.Feet) { Accuracy = .01 });
+        doc.SetUnits(units);
+        var level = Collect<Level>(doc).FirstOrDefault(l => Math.Abs(l.ProjectElevation) < 1e-8) ?? Level.Create(doc, 0);
+        var layout = CreateLayout(doc, level, "SG-01");
+        layout.Plan.Scale = 240;
+        layout.Iso.Scale = 480;
+        layout.Plan.CreateViewTemplate().Name = "SG - Terrain plan";
+        layout.Iso.CreateViewTemplate().Name = "SG - Landform";
+        foreach (string name in new[] { "Site - Site plan", "Site - Aerial context" })
+        {
+            var view = (ViewPlan)doc.GetElement(layout.Plan.Duplicate(ViewDuplicateOption.Duplicate));
+            view.Name = name;
+            if (name.EndsWith("context", StringComparison.Ordinal))
+                view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Toposolid), true);
+        }
+        if (tx.Commit() != TransactionStatus.Committed)
+            throw new InvalidOperationException("Could not prepare the site template.");
+    }
+
+    private static Layout ReadLayout(Document doc)
+    {
+        var sheet = Collect<ViewSheet>(doc).Single(v => v.SheetNumber == "SG-01");
+        var plan = Collect<ViewPlan>(doc).Single(v => v.Name == "Site - Existing terrain");
+        var iso = Collect<View3D>(doc).Single(v => v.Name == "Site - Landform");
+        ElementId Style(string name) => Collect<TextNoteType>(doc).Single(t => t.Name == name).Id;
+        return new(plan, iso, sheet, Style("SG - Note"), Style("SG - Heading"), Style("SG - Title"));
+    }
+
+    internal static Document NewDrawing(Application app, string? template) =>
+        template is null ? app.NewProjectDocument(UnitSystem.Imperial) : app.NewProjectDocument(template);
+
     internal static IReadOnlyList<string> Share(Application app, TerrainExportPayload payload, TerrainIdentity identity,
         IList<CurveLoop> profiles, IList<CurveLoop> legal, IList<XYZ> points, int? threshold, string directory,
         bool hasMissingData, TerrainCut cut)
     {
         Directory.CreateDirectory(directory);
-        var doc = app.NewProjectDocument(UnitSystem.Imperial);
+        bool useTemplate = File.Exists(TemplatePath);
+        var doc = NewDrawing(app, useTemplate ? TemplatePath : null);
         try
         {
             var result = Create(doc, payload, identity, profiles, legal, points, threshold, "SG-01",
-                payload.Provenance.Source.SourceName, hasMissingData, cut);
+                payload.Provenance.Source.SourceName, hasMissingData, cut, useTemplate);
             doc.SaveAs(Path.Combine(directory, "Site.rvt"), new SaveAsOptions { Compact = true });
             Export(doc, result.Sheet, directory, "Site");
             return result.Warnings;
@@ -56,7 +185,7 @@ internal static class SiteDrawing
 
     internal static Result Create(Document doc, TerrainExportPayload payload, TerrainIdentity identity,
         IList<CurveLoop> profiles, IList<CurveLoop> legal, IList<XYZ> points, int? threshold, string number, string source,
-        bool hasMissingData, TerrainCut cut)
+        bool hasMissingData, TerrainCut cut, bool useTemplate = false)
     {
         using var tx = new Transaction(doc, "Compose native site sheet");
         var failures = new ToposolidCreationFailureLog();
@@ -98,55 +227,40 @@ internal static class SiteDrawing
         var pb = parcel.get_BoundingBox(null);
         double x0 = Math.Min(box.Min.X, pb.Min.X), x1 = Math.Max(box.Max.X, pb.Max.X);
         double y0 = Math.Min(box.Min.Y, pb.Min.Y), y1 = Math.Max(box.Max.Y, pb.Max.Y);
-        var views = All<ViewFamilyType>().ToList();
-        var plan = ViewPlan.Create(doc, views.First(t => t.ViewFamily == ViewFamily.FloorPlan).Id, level.Id);
-        var iso = View3D.CreateIsometric(doc, views.First(t => t.ViewFamily == ViewFamily.ThreeDimensional).Id);
-        plan.Name = "Site - Existing terrain";
-        iso.Name = "Site - Landform";
-        foreach (View view in new View[] { plan, iso })
+        var layout = useTemplate ? ReadLayout(doc) : CreateLayout(doc, level, number);
+        var (plan, iso, sheet, regular, bold, title) = layout;
+        if (useTemplate) sheet.SheetNumber = number;
+        BoundingBoxXYZ FitPlan(ViewPlan target)
         {
-            view.ViewTemplateId = ElementId.InvalidElementId;
-            foreach (var bic in new[] { BuiltInCategory.OST_Levels, BuiltInCategory.OST_Grids,
-                BuiltInCategory.OST_SectionBox, BuiltInCategory.OST_ProjectBasePoint, BuiltInCategory.OST_SharedBasePoint,
-                BuiltInCategory.OST_Viewers, BuiltInCategory.OST_ElevationMarks, BuiltInCategory.OST_ToposolidFoldingLines,
-                BuiltInCategory.OST_ToposolidSplitLines })
+            using (var range = target.GetViewRange())
             {
-                var id = new ElementId(bic);
-                if (view.CanCategoryBeHidden(id)) view.SetCategoryHidden(id, true);
+                range.SetOffset(PlanViewPlane.TopClipPlane, box.Max.Z + 6);
+                range.SetOffset(PlanViewPlane.CutPlane, box.Max.Z + 3);
+                range.SetOffset(PlanViewPlane.BottomClipPlane, box.Min.Z - 3);
+                range.SetOffset(PlanViewPlane.ViewDepthPlane, box.Min.Z - 6);
+                target.SetViewRange(range);
             }
+            target.Scale = Fit(Math.Max((x1 - x0) * 12 / 9.45, (y1 - y0) * 12 / 7.55));
+            double air = target.Scale * .23 / 12;
+            var bounds = new BoundingBoxXYZ { Min = new XYZ(x0 - air, y0 - air, box.Min.Z - 2),
+                Max = new XYZ(x1 + air, y1 + air, box.Max.Z + 2) };
+            target.CropBoxActive = true;
+            target.CropBox = bounds;
+            target.CropBoxVisible = false;
+            return bounds;
         }
-        using (var range = plan.GetViewRange())
-        {
-            range.SetOffset(PlanViewPlane.TopClipPlane, box.Max.Z + 6);
-            range.SetOffset(PlanViewPlane.CutPlane, box.Max.Z + 3);
-            range.SetOffset(PlanViewPlane.BottomClipPlane, box.Min.Z - 3);
-            range.SetOffset(PlanViewPlane.ViewDepthPlane, box.Min.Z - 6);
-            plan.SetViewRange(range);
-        }
-        plan.Scale = Fit(Math.Max((x1 - x0) * 12 / 9.45, (y1 - y0) * 12 / 7.55));
-        double air = plan.Scale * .23 / 12;
-        var bounds = new BoundingBoxXYZ { Min = new XYZ(x0 - air, y0 - air, box.Min.Z - 2),
-            Max = new XYZ(x1 + air, y1 + air, box.Max.Z + 2) };
-        plan.CropBoxActive = true;
-        plan.CropBox = bounds;
-        plan.CropBoxVisible = false;
-        plan.DisplayStyle = DisplayStyle.HLR;
+        var bounds = FitPlan(plan);
+        double margin = x0 - bounds.Min.X;
+        if (useTemplate)
+            foreach (var extra in All<ViewPlan>().Where(v => v.Name is "Site - Site plan" or "Site - Aerial context"))
+                FitPlan(extra);
         iso.SetSectionBox(bounds);
         iso.IsSectionBoxActive = true;
-        iso.DisplayStyle = DisplayStyle.Shading;
-        iso.Scale = Fit(12 * ((x1 - x0 + y1 - y0) * .72 + air * 3) / 3.65);
-        static OverrideGraphicSettings Pen(byte gray, int weight) => new OverrideGraphicSettings()
-            .SetProjectionLineColor(new Color(gray, gray, gray)).SetProjectionLineWeight(weight);
-        plan.SetCategoryOverrides(major, Pen(60, 3));
-        plan.SetCategoryOverrides(minor, Pen(142, 1));
-        plan.SetElementOverrides(parcel.Id, Pen(0, 4));
-        iso.SetCategoryOverrides(major, Pen(64, 2));
-        iso.SetCategoryOverrides(minor, Pen(126, 1));
+        iso.Scale = Fit(12 * ((x1 - x0 + y1 - y0) * .72 + margin * 3) / 3.65);
+        plan.SetElementOverrides(parcel.Id, new OverrideGraphicSettings()
+            .SetProjectionLineColor(new Color(0, 0, 0)).SetProjectionLineWeight(4));
         if (parcel.CanBeHidden(iso)) iso.HideElements([parcel.Id]);
 
-        var sheet = ViewSheet.Create(doc, ElementId.InvalidElementId);
-        sheet.SheetNumber = number;
-        sheet.Name = "Existing terrain";
         var planPort = Viewport.Create(doc, sheet.Id, plan.Id, Paper(5.94, 5.83));
         var isoPort = Viewport.Create(doc, sheet.Id, iso.Id, Paper(13.98, 8.26));
         // This document was created solely for the sheet. No external template is edited.
@@ -171,71 +285,30 @@ internal static class SiteDrawing
         var page = planPort.GetProjectionToSheetTransform();
         XYZ Map(XYZ p) => page.OfPoint(model.OfPoint(p));
         double scaleError = Math.Abs(Map(lo).DistanceTo(Map(lo + new XYZ(Feet(10), 0, 0))) * plan.Scale - Feet(10));
-        var baseText = (TextNoteType)doc.GetElement(doc.GetDefaultElementTypeId(ElementTypeGroup.TextNoteType));
-        ElementId Style(string name, double size, bool bold)
-        {
-            var style = baseText.Duplicate(name);
-            style.get_Parameter(BuiltInParameter.TEXT_FONT).Set("Arial");
-            style.get_Parameter(BuiltInParameter.TEXT_SIZE).Set(size / 12);
-            style.get_Parameter(BuiltInParameter.TEXT_STYLE_BOLD).Set(bold ? 1 : 0);
-            return style.Id;
-        }
-        var regular = Style("SG - Note", .09, false);
-        var bold = Style("SG - Heading", .115, true);
-        var title = Style("SG - Title", .20, true);
-        void Note(double x, double y, string value, ElementId? style = null, bool center = false)
-        {
-            using var options = new TextNoteOptions(style ?? regular) { VerticalAlignment = VerticalTextAlignment.Middle };
-            if (center) options.HorizontalAlignment = HorizontalTextAlignment.Center;
-            TextNote.Create(doc, sheet.Id, Paper(x, y), value, options);
-        }
-        void Rule(double x, double y, double u, double v)
-        {
-            var line = Line.CreateBound(Paper(x, y), Paper(u, v));
-            doc.Create.NewDetailCurve(sheet, line);
-        }
-        Rule(.36, .36, 16.64, .36);
-        Rule(16.64, .36, 16.64, 10.64);
-        Rule(16.64, 10.64, .36, 10.64);
-        Rule(.36, 10.64, .36, .36);
-        Rule(.36, 1.32, 16.64, 1.32);
-        Rule(11.46, .36, 11.46, 10.64);
-        Rule(11.46, 6.28, 16.64, 6.28);
-        Rule(11.46, 3.92, 16.64, 3.92);
-        Note(.61, 10.35, "01    /    TERRAIN PLAN", bold);
+        var ink = new SheetInk(doc, sheet, regular);
         if (hasMissingData)
-            Note(3.5, 10.35, "PARTIAL COVERAGE    /    Missing elevations do not indicate flat ground.", bold);
-        Note(11.74, 10.35, "02    /    LANDFORM", bold);
-        Note(11.74, 5.98, "SITE DATA", bold);
-        Note(11.74, 5.6, $"Mapped area       {parcel.Area * Math.Pow(ToFeet(1), 2):N1} sq ft");
-        Note(11.74, 5.29, $"Retained range    {lower:F2} to {upper:F2} ft");
-        Note(11.74, 4.98, $"Vertical datum     {frame.VerticalReference.Datum}");
-        Note(11.74, 4.67, $"Contour step       {interval:0.##} ft    /    index {5 * interval:0.##} ft");
-        Note(11.74, 4.36, $"Terrain points     {points.Count:N0} retained");
-        Note(11.74, 3.60, "READING THE PLAN", bold);
-        Note(11.74, 3.22, "Heavy outline     Mapped property line");
-        Note(11.74, 2.92, $"Fine lines           Contours in {foot}");
-        Note(11.74, 2.62, "HI / LO               Retained spot heights");
-        Note(11.74, 2.17, "Site form only. Verify critical heights on site.");
-        Note(11.74, 1.85, "Not a survey or a grading plan.");
-        Note(.62, .91, "EXISTING TERRAIN", title);
-        Note(.62, .56, "SOLIDGROUND    /    SITE REVIEW");
-        Note(5.0, .96, "SOURCE    /    LOCAL GRID", bold);
-        Note(5.0, .61, source.Length <= 62 ? source : "See embedded terrain provenance for source details.");
-        Note(11.74, .94, "PLAN SCALE", bold);
-        Note(11.74, .59, $"1 in = {plan.Scale / 12} ft    /    17 x 11 in");
-        Note(14.94, .81, number, title);
-        Note(10.85, 10.32, "N", bold, true);
-        Rule(10.85, 10.14, 10.85, 9.72);
-        Rule(10.85, 10.14, 10.76, 9.91);
-        Rule(10.85, 10.14, 10.94, 9.91);
-        Note(10.85, 9.57, "GRID", regular, true);
+            ink.Note(3.5, 10.35, "PARTIAL COVERAGE    /    Missing elevations do not indicate flat ground.", bold);
+        ink.Note(11.74, 5.6, $"Mapped area       {parcel.Area * Math.Pow(ToFeet(1), 2):N1} sq ft");
+        ink.Note(11.74, 5.29, $"Retained range    {lower:F2} to {upper:F2} ft");
+        ink.Note(11.74, 4.98, $"Vertical datum     {frame.VerticalReference.Datum}");
+        ink.Note(11.74, 4.67, $"Contour step       {interval:0.##} ft    /    index {5 * interval:0.##} ft");
+        ink.Note(11.74, 4.36, $"Terrain points     {points.Count:N0} retained");
+        ink.Note(11.74, 2.92, $"Fine lines           Contours in {foot}");
+        ink.Note(5.0, .61, source.Length <= 62 ? source : "See embedded terrain provenance for source details.");
+        ink.Note(11.74, .94, "PLAN SCALE", bold);
+        ink.Note(11.74, .59, $"1 in = {plan.Scale / 12} ft    /    17 x 11 in");
+        ink.Note(14.94, .81, number, title);
+        ink.Note(10.85, 10.32, "N", bold, true);
+        ink.Rule(10.85, 10.14, 10.85, 9.72);
+        ink.Rule(10.85, 10.14, 10.76, 9.91);
+        ink.Rule(10.85, 10.14, 10.94, 9.91);
+        ink.Note(10.85, 9.57, "GRID", regular, true);
         double bar = new[] { 1d, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000 }.Last(v => ToInternal(v) * 12 / plan.Scale < 2.3);
         double length = ToInternal(bar) * 12 / plan.Scale;
-        Rule(.77, 1.81, .77 + length, 1.81);
-        foreach (double x in new[] { .77, .77 + length / 2, .77 + length }) Rule(x, 1.76, x, 1.89);
-        Note(.77, 1.59, "0", regular, true);
-        Note(.77 + length, 1.59, $"{bar} ft", regular, true);
+        ink.Rule(.77, 1.81, .77 + length, 1.81);
+        foreach (double x in new[] { .77, .77 + length / 2, .77 + length }) ink.Rule(x, 1.76, x, 1.89);
+        ink.Note(.77, 1.59, "0", regular, true);
+        ink.Note(.77 + length, 1.59, $"{bar} ft", regular, true);
         var edges = legal.Concat(profiles).SelectMany(loop => loop.Cast<Curve>()).Select(c =>
             (A: Map(c.GetEndPoint(0)), B: Map(c.GetEndPoint(1)))).ToArray();
         bool Clear(double x, double y, double halfWidth)
@@ -269,10 +342,10 @@ internal static class SiteDrawing
                             orderby rise + run + (direction == side ? 0 : .4)
                             select (tx, ty, sign);
             var label = positions.First();
-            Rule(x - .047, y, x + .047, y);
-            Rule(x, y - .047, x, y + .047);
-            Rule(x, y, label.tx - label.sign * .49, label.ty);
-            Note(label.tx, label.ty, text, regular, true);
+            ink.Rule(x - .047, y, x + .047, y);
+            ink.Rule(x, y - .047, x, y + .047);
+            ink.Rule(x, y, label.tx - label.sign * .49, label.ty);
+            ink.Note(label.tx, label.ty, text, regular, true);
             occupied.Add((label.tx, label.ty));
             occupied.Add((x, y));
         }
@@ -309,7 +382,7 @@ internal static class SiteDrawing
                 var m = Map(pt);
                 double x = m.X * 12, y = m.Y * 12;
                 if (!Clear(x, y, .38) || occupied.Any(o => Math.Abs(x - o.X) < 1.12 && Math.Abs(y - o.Y) < .48)) continue;
-                Note(x, y, (k * 5 * interval).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), regular, true);
+                ink.Note(x, y, (k * 5 * interval).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), regular, true);
                 occupied.Add((x, y));
                 labels++;
                 break;

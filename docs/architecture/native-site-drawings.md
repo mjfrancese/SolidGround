@@ -9,7 +9,8 @@ field verification. It is unsuitable for surveying or foundation grading.
 
 ## Model and sheet
 
-The command starts from a new imperial project without a project template.
+The command creates a new project using the optional site template below.
+Without that file it builds the same sheet in a blank imperial project.
 It never copies the active project, loads a family, purges existing content
 or writes shared coordinates to the drawing. Only the new document is
 closed. A failure during this optional action leaves the original committed
@@ -39,6 +40,50 @@ low samples and selected major contours on the upper terrain facets. Labels
 avoid the outer and inner boundaries. Notes, leaders and scale graphics are
 editable sheet annotations. Regenerate the drawing after changing terrain,
 view positions or scale. They do not track edits automatically.
+
+## Optional imperial template
+
+In Revit 2027 choose New Project, browse to
+`%LocalAppData%\SolidGround\Revit\SolidGround Site Plan.rte` and choose
+Project. The same path enables the template for **Create site drawing** in
+template-aware builds. Move the file elsewhere to use the blank workflow.
+This does not change Revit's default project template. The add-in always
+composes the export in a separate document.
+
+The empty template starts with decimal feet, three text styles, two reusable
+view templates, a detail-line title block and four views. The aerial context
+view hides the terrain and contains no imagery. Use only sourced imagery.
+Keep sheet SG-01, the Site - Existing terrain and Site - Landform view names,
+and the SG - Note, SG - Heading and SG - Title type names. Leave the viewports
+unplaced. SolidGround fits the views and places both viewports once terrain
+exists. Manual projects require manual placement and annotation. Revit
+project length display and the declared foot definition on the exported
+sheet are separate.
+
+To reproduce the empty file in a disposable Revit session, create an imperial
+document with `NewProjectDocument(UnitSystem.Imperial)`, run
+`SiteDrawing.PrepareTemplate`, save with compact SaveAs to a new .rte path
+and close the document. No project or site data is used. The local file is
+kept outside source control.
+
+The installed Revit 2027.4 SDK, RevitAPI.xml, documents
+`Application.NewProjectDocument(string)` as the equivalent of New Project.
+Additional members checked there include `Document.GetUnits/SetUnits`,
+`Units.SetFormatOptions`, `FormatOptions(ForgeTypeId)`, `FormatOptions.Accuracy`,
+`SpecTypeId.Length`, `UnitTypeId.Feet`, `View.CreateViewTemplate`,
+`View.Duplicate(ViewDuplicateOption.Duplicate)` and `Document.SaveAs(string, SaveAsOptions)`.
+
+In the six local comparisons, Revit created a project from the template
+for each case and reopened all twelve saved models. The baseline used the
+previous exporter. Reopened terrain vertices, sketch edges, property edges
+and warning IDs matched between each pair. Both versions had seven families
+and 249 types. The template added 4–8 KiB per model. Two sites retained two
+off-axis warnings each. The other four had none. All twelve PDFs passed the
+page, label and scale checks at 80 pixels per inch. Review the tight contours
+on low relief and the stepped edge at missing data. These were API runs,
+not a manual ribbon test. Regenerate the local comparison panel with
+`node scripts/TerrainBench/templateReview.mjs artifacts/field` after the
+paired measurements and files are present.
 
 ## 2027 SDK evidence
 
