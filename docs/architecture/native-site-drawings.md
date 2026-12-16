@@ -685,3 +685,41 @@ check applied both algorithms to the same edited surface in one session.
 All polygons matched coordinate for coordinate, all six native areas
 matched exactly and the slope sheet renders were pixel-identical.
 These are local observations, not a guaranteed refresh time.
+
+### Incremental slope drawings
+
+Each terrain change still samples the edited Revit surface and computes
+the full slope map, including the shared, area-balanced display edges.
+A local edit can change distant cuts because the balance uses the whole
+parcel. The drawing pass restricts reuse to the previous slope page's
+tracked analysis fills. It reads their actual boundaries and matches
+the fill type and sorted undirected line segments of each requested
+batch, including holes. Coordinates round to nine decimal feet for
+matching only. The existing 0.01 ft drawing lattice is unchanged.
+Each match retains its native ID once. New and changed batches use
+the existing creation and split rules. Obsolete fills are removed
+before the arrows and outline are drawn. The page still updates in
+the existing subtransaction. The optional FromEditedSurface flag
+defaults to false for older files. The first transition from the source
+grid to the Revit surface does a full redraw. When both retained and new fills
+are present, the updater sends entire bands behind the annotations in
+reverse palette order after regeneration.
+
+SDK reference: installed Revit 2027 RevitAPI.xml entries for
+FilledRegion.GetBoundaries, Curve.GetEndPoint, Element.GetTypeId,
+Element.UniqueId, Document.Delete(ICollection<ElementId>) and
+DetailElementOrderUtils.SendToBack(Document, View, ICollection<ElementId>).
+
+On three disposable Revit 2027.4 models, a 5 ft uniform lift followed
+by 1 ft and 2 ft point edits used matching logged vertex coordinates
+for both builds. Second edit times through commit changed from 21.93
+to 16.80 s, 13.68 to 1.93 s and 9.60 to 5.50 s respectively. The middle
+case edited the same vertex twice and left every fill unchanged. These
+are single workstation runs. First edits still took 8.49 to 22.59 s.
+
+All six sorted sets of typed boundary segments matched to eight decimal
+feet, with absolute band area differences below 0.00000001 sq ft.
+Four exported slope renders matched exactly. PDF drawing order still
+varied on the two partial redraws. Of 1,196,800 pixels, 6,899 and
+4,298 differed respectively, all at color transitions in the reference
+render. No pixel within a uniform 3 by 3 neighborhood changed.

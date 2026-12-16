@@ -7,7 +7,8 @@ namespace SolidGround.Revit.Elements;
 
 internal sealed record LivePage(string Sheet, string View, string Port, string Status, string[] Content);
 internal sealed record RingStart(double X, double Y, bool Counterclockwise);
-internal sealed record LiveSheets(Dictionary<string, LivePage> Pages, string Crs, string Source, double Dx, double Dy, string Shape, RingStart[] Starts);
+internal sealed record LiveSheets(Dictionary<string, LivePage> Pages, string Crs, string Source, double Dx, double Dy, string Shape, RingStart[] Starts,
+    bool FromEditedSurface = false);
 
 internal static partial class SiteDrawing
 {

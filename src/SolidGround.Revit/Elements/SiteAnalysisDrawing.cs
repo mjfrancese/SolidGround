@@ -12,6 +12,30 @@ namespace SolidGround.Revit.Elements;
 
 internal static partial class SiteDrawing
 {
+    // Revit can reverse or rotate a ring and reorder the loops. Compare every
+    // undirected edge, ignoring only roundoff far below the 0.01 ft lattice.
+    private static string? BoundaryKey(IEnumerable<CurveLoop> loops)
+    {
+        static (double X, double Y) PointKey(XYZ p) => (Math.Round(p.X, 9), Math.Round(p.Y, 9));
+        var edges = new List<((double, double) A, (double, double) B)>();
+        foreach (var loop in loops)
+        foreach (var curve in loop)
+        {
+            if (curve is not Line) return null;
+            var a = PointKey(curve.GetEndPoint(0));
+            var b = PointKey(curve.GetEndPoint(1));
+            edges.Add(a.CompareTo(b) < 0 ? (a, b) : (b, a));
+        }
+        edges.Sort();
+        using var bytes = new MemoryStream();
+        using var writer = new BinaryWriter(bytes);
+        foreach (var ((x1,y1),(x2,y2)) in edges)
+        {
+            writer.Write(x1); writer.Write(y1); writer.Write(x2); writer.Write(y2);
+        }
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes.ToArray()));
+    }
+
     private static string AnalysisFamily => Path.Combine(Path.GetDirectoryName(TemplatePath)!, "SolidGround - Analysis 17 x 11.rfa");
 
     internal static void EnsureAnalysisFamily(Application app)
@@ -111,7 +135,8 @@ internal static partial class SiteDrawing
         var starts = prior?.Starts ?? Parts(lot).SelectMany(p => p.InteriorRings.Prepend(p.ExteriorRing))
             .Select(r => new RingStart(r.Coordinate.X - r.EnvelopeInternal.Centre.X,
                 r.Coordinate.Y - r.EnvelopeInternal.Centre.Y, NetTopologySuite.Algorithm.Orientation.IsCCW(r.Coordinates))).ToArray();
-        return new(pagesByKey, data.Crs, source, data.Slope.PitchX, data.Slope.PitchY, shape, starts);
+        return new(pagesByKey, data.Crs, source, data.Slope.PitchX, data.Slope.PitchY, shape, starts,
+            FromEditedSurface: prior != null);
 
         void Page(string suffix, string name, string heading, BoundaryRun[]? runs)
         {
@@ -119,11 +144,23 @@ internal static partial class SiteDrawing
             var sheet = old == null ? ViewSheet.Create(doc, symbol) : (ViewSheet)doc.GetElement(old.Sheet);
             var generated = new List<string>();
             var previousTags = new List<IndependentTag>();
+            var reusable = new Dictionary<(ElementId Type, string Boundary), FilledRegion>();
             if (old != null)
             {
                 var content = old.Content.Select(doc.GetElement).Where(e => e != null).ToList();
                 previousTags.AddRange(content.OfType<IndependentTag>());
-                var remove = content.Where(e => e is not IndependentTag).Select(e => e.Id).ToList();
+                var remove = new List<ElementId>();
+                foreach (var element in content)
+                {
+                    if (element is IndependentTag) continue;
+                    // The source grid and the edited Revit surface have different
+                    // support. Only compare fills between surface-based drawings.
+                    if (suffix == "S" && prior?.FromEditedSurface == true && element is FilledRegion region &&
+                        doc.GetElement(region.GetTypeId()).Name.StartsWith("SG - Analysis ", StringComparison.Ordinal) &&
+                        BoundaryKey(region.GetBoundaries()) is { } key &&
+                        reusable.TryAdd((region.GetTypeId(), key), region)) continue;
+                    remove.Add(element.Id);
+                }
                 if (remove.Count > 0) doc.Delete(remove);
             }
             if (old == null)
@@ -180,6 +217,8 @@ internal static partial class SiteDrawing
                 var sample = doc.GetElement(ink.Ids[^1]);
                 sheet.SetElementOverrides(sample.Id, new OverrideGraphicSettings().SetProjectionLineColor(color).SetProjectionLineWeight(12));
             }
+            var slopeLayers = new Stack<List<ElementId>>();
+            bool added = false, retained = false;
             void Paint(N.Geometry area, Color color)
             {
                 if (area.IsEmpty || area.Area == 0) return;
@@ -195,7 +234,9 @@ internal static partial class SiteDrawing
                 // Snap only the display rings above Revit's short-curve tolerance.
                 var display = NetTopologySuite.Simplify.DouglasPeuckerSimplifier.Simplify(
                     NetTopologySuite.Precision.GeometryPrecisionReducer.Reduce(area, precision), 0);
+                var layer = new List<ElementId>();
                 foreach (var batch in Parts(display).Chunk(48)) Fill(batch);
+                if (suffix == "S" && layer.Count > 0) slopeLayers.Push(layer);
                 void Fill(N.Polygon[] batch)
                 {
                     var loops = new List<CurveLoop>();
@@ -206,6 +247,13 @@ internal static partial class SiteDrawing
                         var pts = ring.Coordinates;
                         for (int i = 1; i < pts.Length; i++) loop.Append(Line.CreateBound(Point(pts[i - 1]), Point(pts[i])));
                         loops.Add(loop);
+                    }
+                    if (reusable.Count > 0 && reusable.Remove((id, BoundaryKey(loops)!), out var kept))
+                    {
+                        generated.Add(kept.UniqueId);
+                        retained = true;
+                        layer.Add(kept.Id);
+                        return;
                     }
                     FilledRegion region;
                     try { region = FilledRegion.Create(doc, id, view.Id, loops); }
@@ -231,6 +279,8 @@ internal static partial class SiteDrawing
                         return;
                     }
                     region.SetLineStyleId(invisible);
+                    added = true;
+                    layer.Add(region.Id);
                     generated.Add(region.UniqueId);
                 }
             }
@@ -280,6 +330,7 @@ internal static partial class SiteDrawing
                     ink.Note(12.15, y, labels[i], bold);
                     ink.Note(16.32, y, $"{band.Area:N0} sq ft   |   {band.Area / lot.Area:P1}", bold, right: true);
                 }
+                if (reusable.Count > 0) doc.Delete(reusable.Values.Select(r => r.Id).ToList());
                 foreach (var arrow in data.Slope.Arrows)
                 {
                     var p = Point(arrow.Point);
@@ -358,6 +409,11 @@ internal static partial class SiteDrawing
                 for (int i = 1; i < pts.Length; i++) Stroke(Point(pts[i - 1]), Point(pts[i]), orange, 8);
             }
             doc.Regenerate();
+            // Restore palette order behind the arrows and outline once both
+            // retained and newly created fills have regenerated.
+            if (added && retained)
+                foreach (var layer in slopeLayers)
+                    DetailElementOrderUtils.SendToBack(doc, view, layer);
             var port = old == null ? Viewport.Create(doc, sheet.Id, view.Id, Paper(5.94, 5.6)) : (Viewport)doc.GetElement(old.Port);
             doc.GetElement(port.GetTypeId()).get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL)?.Set(0);
             var keys = new List<(string Key, XYZ Anchor, int Side)>();
