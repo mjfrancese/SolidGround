@@ -8,6 +8,21 @@ namespace SolidGround.Tests;
 
 public sealed class ElevationGridSamplerTests
 {
+    [Theory]
+    [InlineData(GridRowOrder.NorthToSouth)]
+    [InlineData(GridRowOrder.SouthToNorth)]
+    public void CutUsesSurroundingElevationsAndStopsAtMissingPixelFootprints(GridRowOrder order)
+    {
+        var grid = Grid(GridAnchorConvention.LowerLeftCorner, order, new double?[,] { { 10, null }, { 20, 30 } });
+        var a = grid.GetCellCenter(0, 0);
+        var b = grid.GetCellCenter(1, 0);
+        Assert.Equal(25d, ElevationGridSampler.SampleCut(grid, new Coordinate2D(b.X + .5, b.Y)));
+        Assert.Equal(10d, ElevationGridSampler.SampleCut(grid, new Coordinate2D(a.X + .5, a.Y)));
+        Assert.Equal(10d, ElevationGridSampler.SampleCut(grid, new Coordinate2D(a.X - .5, a.Y)));
+        Assert.Null(ElevationGridSampler.SampleCut(grid, new Coordinate2D(a.X + .6, a.Y)));
+        Assert.Null(ElevationGridSampler.SampleCut(grid, new Coordinate2D(a.X - .6, a.Y)));
+    }
+
     [Fact]
     public void PublicSamplerExposesTheStrictBilinearContract()
     {

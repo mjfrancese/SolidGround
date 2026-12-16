@@ -146,6 +146,15 @@ for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
  if(!fs.existsSync(path)||fs.readFileSync(path,'utf8')!==detail)write(path,detail);
 }
 write(dir+'index.js','receive('+JSON.stringify(rows)+');');
-const template=fs.readFileSync('scripts/TerrainBench/field.html','utf8');
+const sections={};
+for(const code of ['001','002','005','035','460','511']){
+ for(const id of [code,code+'s']){
+   const section=read(dir+'sections/'+id+'.json');
+   if(section)sections[id]=section;
+ }
+}
+const template=fs.readFileSync('scripts/TerrainBench/field.html','utf8')
+ .replace('/* SECTIONS */{}',()=>JSON.stringify(sections))
+ .replace('/* EDGE DATA */',fs.existsSync(dir+'edge-index.js')?"load('edge-index.js');":'');
 write(dir+'dashboard.html',template.replace('/* DRAWING */',()=>fs.readFileSync('scripts/TerrainBench/drawing.js','utf8')));
 console.log(rows.length,'attempted,',rows.filter(r=>r.native).length,'native,',rows.filter(r=>r.standardNative).length,'standard native,',rows.filter(r=>r.context).length,'context');

@@ -245,6 +245,12 @@ settings-validation, concern.
 
 ### The boundary-Z decision and its open empirical question
 
+**Parcel update, December 2026.** The Step 8a result below describes the original
+probe only. Where the retained points sit inside a sloping parcel, Revit can leave
+the perimeter at the low sketch plane. Parcel creation now uses a horizontal
+sketch followed by [source-supported native offsets](native-site-drawings.md#terrain-at-the-cut).
+The nonparcel path still uses the original construction.
+
 The locked Preflight checklist requires the toposolid boundary to be closed, planar, and parallel to the
 horizontal plane. A boundary loop whose vertices each took the elevation of their nearest retained terrain
 sample would be neither planar nor horizontal for any non-flat site, and would fail exactly the check it is

@@ -27,6 +27,29 @@ public static class ElevationGridSampler
     /// <summary>Index-space tolerance used only to normalize transform noise at an exact cell centre or edge.</summary>
     public const double IndexTolerance = 1e-9;
 
+    /// <summary>Only for terrain cut lines. At the edge of a raster or a missing-cell
+    /// footprint, use an incident valid pixel within its own half-cell extent. Do
+    /// not reach across a void. Other sampling, including grade checks, stays strict.</summary>
+    public static double? SampleCut(ElevationGrid grid, Coordinate2D point)
+    {
+        try { return SampleStrictBilinear(grid, point).Elevation; }
+        catch (ElevationGridSamplingException)
+        {
+            var first = grid.GetCellCenter(0, 0);
+            double x = (point.X - first.X) / grid.CellSizeX;
+            double y = (point.Y - first.Y) / grid.CellSizeY *
+                (grid.RowOrder == GridRowOrder.NorthToSouth ? -1 : 1);
+            for (int row = Math.Max(0, (int)Math.Ceiling(y - .5 - IndexTolerance));
+                 row < grid.RowCount && row <= y + .5 + IndexTolerance; row++)
+            {
+                for (int col = Math.Max(0, (int)Math.Ceiling(x - .5 - IndexTolerance));
+                     col < grid.ColumnCount && col <= x + .5 + IndexTolerance; col++)
+                    if (grid.GetElevation(row, col) is double z) return z;
+            }
+            return null;
+        }
+    }
+
     public static ElevationGridSample SampleStrictBilinear(ElevationGrid grid, Coordinate2D projectedPoint)
     {
         ArgumentNullException.ThrowIfNull(grid);

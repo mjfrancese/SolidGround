@@ -897,11 +897,15 @@ public sealed class CreateToposolidCommand : IExternalCommand
         // flip Result away from Succeeded (error catalogue row 22's principle, generalized).
         Toposolid? toposolid = null;
         PlacementRecordDraft? draft = null;
+        TerrainCut? cut = null;
 
         try
         {
+            if (isParcelAoi) cut = new TerrainCut(profiles, sourceGrid, outcome.Payload.Provenance.LocalFrame, constantZInternal);
             toposolid = ToposolidCreationService.Create(
-                document, profiles, points, context.ToposolidType.Id, context.Level.Id, ToposolidCreationService.DefaultStrategy);
+                document, cut?.Profiles ?? profiles, points, context.ToposolidType.Id, context.Level.Id, ToposolidCreationService.DefaultStrategy);
+
+            cut?.Shape(toposolid);
 
             // PropertyLine creation is gated to parcel areas of interest only (owner decision 3, 2026-09-26):
             // propertyLineProfiles is non-null here exactly when isParcelAoi (Stage 4 only ever constructs it
@@ -989,7 +993,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
             }
 
             draft = BuildPlacementDraft(
-                context, outcome, revitUnit, constantZInternal, toposolid, propertyLine, sharedCoordinatesWritten,
+                context, outcome, revitUnit, cut?.Plane ?? constantZInternal, toposolid, propertyLine, sharedCoordinatesWritten,
                 exportDocumentFileName, exportPointsFileName);
 
             double coverageFloor = outcome.Payload.Provenance.SimplificationRequest.CoverageFloorFraction
@@ -1082,7 +1086,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
             SiteDrawing.Share(document.Application, outcome.Payload, terrainIdentity, profiles, propertyLineProfiles,
                 points, context.NativeToposolidMaxPointThreshold, directory,
                 outcome.TerrainExtentPlan!.Warnings.Any(w => w.Kind is TerrainExtentWarningKind.LegalParcelContainsNoData
-                    or TerrainExtentWarningKind.TerrainExtentContainsNoData));
+                    or TerrainExtentWarningKind.TerrainExtentContainsNoData), cut!);
         return ReportSuccess(context, draft!, toposolid!, projection, outcome.Payload.Provenance.Source.Attribution, summary, draw);
     }
 
@@ -1118,8 +1122,9 @@ public sealed class CreateToposolidCommand : IExternalCommand
 
         PlacementBoundaryPlaneElevationRecord boundaryPlaneElevation = new(
             constantZInternal,
-            "minimumRetainedSampleElevation",
+            propertyLine is null ? "minimumRetainedSampleElevation" : "minimumRetainedOrCutElevation",
             context.Level.ProjectElevation,
+            propertyLine is not null ? "Horizontal sketch at the minimum retained or source-supported cut height. Native perimeter offsets follow the source grid." :
             "Every boundary CurveLoop vertex shares this one internal-unit Z, the minimum of the retained terrain " +
             "samples' own local elevation (not the resolved Level's Elevation, recorded here only for reference); " +
             "terrain shape comes entirely from the points array.");

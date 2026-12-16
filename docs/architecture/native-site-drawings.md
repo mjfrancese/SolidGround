@@ -104,3 +104,94 @@ from the pre-commit checkout. The signed binary hashes distinguish them.
 | --- | --- | --- |
 | Main run | `ffe36cbe-a2ef-4aaf-92fb-f5cfdcc2d345` | `ADD6F3758CAA3A29DB31D1DFE236924748F4667EEC252A5933D2C0543D9E9590` |
 | Partial coverage and control | `c42e7248-59ff-43f1-8f6f-2fa8f65f0192` | `EAAD59E69A6F31FD04D286029194B481CADE658E9923E16972EEF66FB5C25035` |
+
+## Terrain at the cut
+
+The horizontal sketch defines the footprint. The finished perimeter needs a
+separate height at each station. On the steep pilot the old surface was 46.71 m
+away from the interpolated grid 2 cm inside one cut, even though every retained
+sample was present. An integrity check on retained points alone cannot see this.
+
+We compared these approaches in disposable Revit 2027 models.
+
+- Shading removes facet lines in the axonometric view. It leaves the low rim in
+  sections and in the model.
+- Subdividing the horizontal sketch alone gave Revit more points on the wrong
+  plane. On the nine-hole pilot at 1,600 points the whole-site RMS difference
+  increased from 0.559 to 0.865 m.
+- Adding boundary samples to the creation point list required spare capacity.
+  Some stations still fell to the sketch plane.
+- Editing the native sketch vertices after creation kept the interior samples
+  and controlled the cut directly. This is the parcel path in both the working
+  model and the independent sheet document.
+
+### Construction
+
+`TerrainCut` divides each cleaned straight terrain segment into equal lengths
+no longer than the smaller grid pitch, including inner rings. The native property
+line keeps its own original profile. No buffer is added. At a station, use
+bilinear interpolation on the source raster before clipping. At the raster
+limit or a missing neighbor, use only a valid pixel whose footprint contains
+the station. With no such pixel there is no sampled offset. The missing-data
+diagnostics still apply. A point on a cut is an estimate, never a survey shot.
+
+Use the lower of the supported cut and retained minima for the horizontal
+sketch. The combined creation overload can set its level offset from the lowest
+retained point regardless of sketch Z. On the long slope the difference was
+0.730 m. Lower that offset by the difference, regenerate, and restore the
+retained vertices relative to the new plane. Set perimeter offsets relative to
+the same plane. Require every sampled station to match and keep the existing
+retained-point verification and rollback. The 1,600 and 15,000 budgets count
+source points. Sketch vertices add native geometry and can multiply Revit's
+slightly-off-axis warnings. We keep the original bearings and report warnings.
+The drawing uses a weight 4 property line and shaded axonometric view.
+
+### Verification basis
+
+The installed Autodesk Revit 2027.4 SDK (`RevitAPI.xml` and `RevitAPI.dll`,
+host 27.4.0.31) supplied the member signatures and enum values used here.
+See `Curve.Length`, `Curve.Evaluate(double, bool)`, `CurveLoop()`,
+`CurveLoop.Append`, `Line.CreateBound`, `UnitUtils.ConvertFromInternalUnits`
+and `ConvertToInternalUnits`, `Element.get_Parameter`,
+`BuiltInParameter.TOPOSOLID_HEIGHTABOVELEVEL_PARAM`, `Parameter.AsDouble`,
+`Parameter.Set(double)`, `Document.Regenerate`, `Toposolid.GetSlabShapeEditor`,
+`SlabShapeEditor.SlabShapeVertices`, `SlabShapeVertexArray.Size` and its indexer,
+`SlabShapeVertex.Position`, `SlabShapeEditor.ModifySubElement(SlabShapeVertex, double)`,
+`View.DisplayStyle`, `DisplayStyle.Shading`, and `View.SetElementOverrides`.
+The level behavior and absolute offsets were checked in the running host.
+
+Compare old and revised top faces at the same valid cell centers, separately
+reporting the band within 2 m of any ring. For six pilots, also sample the
+rim 2 cm inward at up to half-meter intervals where both surfaces and the
+grid support a measurement. Sections show 2.4 m of terrain inward with a
+second vertical scale for detail. The grid-center check alone misses the
+strip between the last sample and the boundary. Grid agreement measures
+reconstruction, not real-world elevation accuracy.
+
+### Local Revit 2027.4 results, December 2026
+
+The diagnostic build (signed Revit assembly SHA-256
+`24B50DED4423DA61EC3DCE94C65BE242D21F29DE41929F957918E8886DB9DF95`)
+ran the native construction and sheet code in disposable documents. It did
+not exercise the interactive ribbon. Of 511 cases, 509 produced paired
+drawings and two remained declined. All 1,018 revised exports passed the
+automated sheet and surface comparisons. The twelve pilot models reopened.
+These education-license files are for noncommercial review.
+
+| Source point cap | Pooled edge-band RMS before | After | Lower maximum | Within 0.01 mm | Higher maximum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,600 | 5.467 cm | 1.534 cm | 8 | 499 | 2 |
+| 15,000 | 0.0829 cm | 0.0758 cm | 453 | 56 | 0 |
+
+Each cap covered 3,087,522 valid centers, including 347,338 in the band.
+Two previously unsupported centers remained covered per cap. No new ones
+appeared. The maximum over the entire site never increased by more than
+0.01 mm, the comparison precision used here. Two reduced-budget band
+maxima increased by 5.83 and 6.74 mm. New triangulation can change heights
+at omitted grid centers. At the steep pilot the rim RMS fell from 10.36 m
+to 3.57 cm at both budgets. The six pilots all improved at the rim.
+
+The largest combined source and sketch count was 18,228 on a host set to
+20,000. At each budget 88 sites reported off-axis sketch lines, up to 596
+warnings on one site. All remain visible in the audit. Automated checks do
+not establish visual approval of every sheet.

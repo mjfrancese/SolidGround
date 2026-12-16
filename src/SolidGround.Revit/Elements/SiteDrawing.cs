@@ -27,14 +27,14 @@ internal static class SiteDrawing
 
     internal static IReadOnlyList<string> Share(Application app, TerrainExportPayload payload, TerrainIdentity identity,
         IList<CurveLoop> profiles, IList<CurveLoop> legal, IList<XYZ> points, int? threshold, string directory,
-        bool hasMissingData)
+        bool hasMissingData, TerrainCut cut)
     {
         Directory.CreateDirectory(directory);
         var doc = app.NewProjectDocument(UnitSystem.Imperial);
         try
         {
             var result = Create(doc, payload, identity, profiles, legal, points, threshold, "SG-01",
-                payload.Provenance.Source.SourceName, hasMissingData);
+                payload.Provenance.Source.SourceName, hasMissingData, cut);
             doc.SaveAs(Path.Combine(directory, "Site.rvt"), new SaveAsOptions { Compact = true });
             Export(doc, result.Sheet, directory, "Site");
             return result.Warnings;
@@ -57,7 +57,7 @@ internal static class SiteDrawing
 
     internal static Result Create(Document doc, TerrainExportPayload payload, TerrainIdentity identity,
         IList<CurveLoop> profiles, IList<CurveLoop> legal, IList<XYZ> points, int? threshold, string number, string source,
-        bool hasMissingData)
+        bool hasMissingData, TerrainCut cut)
     {
         using var tx = new Transaction(doc, "Compose native site sheet");
         var failures = new ToposolidCreationFailureLog();
@@ -80,7 +80,8 @@ internal static class SiteDrawing
         for (int k = (int)Math.Floor(lower / interval) + 1; k * interval < upper; k++)
             contours.AddSingleContour(Feet(k * interval - datum), k % 5 == 0 ? major : minor);
         type.SetContourSettting(contours);
-        var top = ToposolidCreationService.Create(doc, profiles, points, type.Id, level.Id, ToposolidCreationService.DefaultStrategy);
+        var top = ToposolidCreationService.Create(doc, cut.Profiles, points, type.Id, level.Id, ToposolidCreationService.DefaultStrategy);
+        cut.Shape(top);
         var parcel = PropertyLineCreationService.Create(doc, legal);
         doc.Regenerate();
         Verify(top, parcel, points, threshold);
@@ -129,13 +130,13 @@ internal static class SiteDrawing
         plan.DisplayStyle = DisplayStyle.HLR;
         iso.SetSectionBox(bounds);
         iso.IsSectionBoxActive = true;
-        iso.DisplayStyle = DisplayStyle.ShadingWithEdges;
+        iso.DisplayStyle = DisplayStyle.Shading;
         iso.Scale = Fit(12 * ((x1 - x0 + y1 - y0) * .72 + air * 3) / 3.65);
         static OverrideGraphicSettings Pen(byte gray, int weight) => new OverrideGraphicSettings()
             .SetProjectionLineColor(new Color(gray, gray, gray)).SetProjectionLineWeight(weight);
         plan.SetCategoryOverrides(major, Pen(60, 3));
         plan.SetCategoryOverrides(minor, Pen(142, 1));
-        plan.SetElementOverrides(parcel.Id, Pen(0, 6));
+        plan.SetElementOverrides(parcel.Id, Pen(0, 4));
         iso.SetCategoryOverrides(major, Pen(64, 2));
         iso.SetCategoryOverrides(minor, Pen(126, 1));
         if (parcel.CanBeHidden(iso)) iso.HideElements([parcel.Id]);
