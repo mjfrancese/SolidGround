@@ -1,4 +1,4 @@
-﻿using Autodesk.Revit.DB;
+using Autodesk.Revit.DB;
 using SolidGround.Core.Exports;
 using SolidGround.Core.Provenance;
 using SolidGround.Core.Units;
@@ -142,7 +142,7 @@ internal static class SiteDrawing
             }
             var frame = Pen("SG - Frame", green, 3);
             var divider = Pen("SG - Divider", new Color(187, 202, 196), 1);
-            var boundary = Pen("SG - Property", orange, 6);
+            var boundary = Pen("SG - Property", orange, 7);
             var minor = Pen("SG - Minor", new Color(118, 142, 132), 1);
             var secondary = Style("SG - Subtitle", .137, true);
             doc.GetElement(secondary).get_Parameter(BuiltInParameter.LINE_COLOR).Set(190 + 220 * 256 + 215 * 65536);
@@ -150,7 +150,7 @@ internal static class SiteDrawing
             var accent = Style("SG - Accent", .11, true);
             doc.GetElement(accent).get_Parameter(BuiltInParameter.LINE_COLOR).Set(204 + 71 * 256 + 30 * 65536);
             ink.Note(.64, 10.23, "Existing terrain", white);
-            ink.Note(4.13, 10.20, "SOLIDGROUND    /    SITE FORM", secondary);
+            ink.Note(4.13, 10.20, "SOLIDGROUND   |   SITE FORM", secondary);
             ink.Block(.36, 9.82, 16.28, .82, green);
             ink.Rule(.36, .36, 16.64, .36, frame);
             ink.Rule(.36, .36, .36, 9.82, frame);
@@ -158,8 +158,8 @@ internal static class SiteDrawing
             ink.Rule(.36, 1.02, 16.64, 1.02, frame);
             ink.Rule(11.46, 1.02, 11.46, 9.82, frame);
             foreach (double y in new[] { 6.05, 4.88, 3.12, 2.09 }) ink.Rule(11.77, y, 16.33, y, divider);
-            ink.Note(.64, 9.46, "01  /  ELEVATION PLAN", bold);
-            ink.Note(11.77, 9.46, "02  /  LANDFORM", bold);
+            ink.Note(.64, 9.46, "01   |   ELEVATION PLAN", bold);
+            ink.Note(11.77, 9.46, "02   |   LANDFORM", bold);
             ink.Note(16.33, 9.46, "NTS", bold, right: true);
             ink.Note(11.77, 5.75, "TRACT AREA", bold);
             ink.Note(14.52, 5.75, "RELIEF", bold);
@@ -169,9 +169,8 @@ internal static class SiteDrawing
             ink.Note(12.35, 2.81, "Tract boundary", bold);
             ink.Note(14.76, 2.81, "Index contour", bold);
             ink.Note(12.35, 2.41, "Minor contour");
-            ink.Note(14.21, 2.41, "HI / LO", bold);
-            ink.Note(14.94, 2.41, "Spot heights");
-            ink.Note(16.33, .69, "SITE REVIEW ONLY   /   NOT A SURVEY", accent, right: true);
+            ink.Note(14.21, 2.41, "High and low spots", bold);
+            ink.Note(16.33, .69, "SITE REVIEW ONLY   |   NOT A SURVEY", accent, right: true);
             var north = Style("SG - North", .18, true);
             doc.GetElement(north).get_Parameter(BuiltInParameter.LINE_COLOR).Set(19 + 62 * 256 + 61 * 65536);
             ink.Note(10.84, 9.41, "N", north, true);
@@ -222,6 +221,7 @@ internal static class SiteDrawing
         plan.DisplayStyle = DisplayStyle.HLR;
 
         iso.DisplayStyle = DisplayStyle.Shading;
+        iso.SunlightIntensity = 55;
         using (var display = iso.GetViewDisplayModel())
         {
             display.SmoothEdges = true;
@@ -396,13 +396,14 @@ internal static class SiteDrawing
         var ink = new SheetInk(doc, sheet, regular);
         var white = All<TextNoteType>().Single(t => t.Name == "SG - White").Id;
         ink.Note(16.33, 10.23, number, white, right: true);
-        ink.Note(11.77, 1.80, $"MODEL    /    {payload.Provenance.SimplificationRequest.PointBudget:N0} POINT CAP", bold);
-        ink.Note(11.77, 1.45, $"{points.Count:N0} retained  /  {payload.Provenance.OriginalPointCount:N0} source points", bold);
-        ink.Note(11.10, 1.45, $"GRID NORTH    /    {frame.ProjectedHorizontalReference.CoordinateReferenceSystem}", bold, right: true);
+        ink.Note(11.77, 1.80, $"MODEL   |   {payload.Provenance.SimplificationRequest.PointBudget:N0} POINT CAP", bold);
+        ink.Note(11.77, 1.45, $"{points.Count:N0} retained   |   {payload.Provenance.OriginalPointCount:N0} source points", bold);
+        ink.Note(11.10, 1.45, $"GRID NORTH   |   {frame.ProjectedHorizontalReference.CoordinateReferenceSystem}", bold, right: true);
         ink.Note(.65, .69, source.Length <= 85 ? source : "See embedded terrain provenance for source details.");
-        if (hasMissingData) ink.Note(3.5, 9.47, "PARTIAL COVERAGE    /    Missing elevations do not indicate flat ground.", bold);
+        if (hasMissingData) ink.Note(3.5, 9.47, "PARTIAL COVERAGE   |   Missing elevations do not indicate flat ground.", bold);
         plan.DisplayStyle = DisplayStyle.FlatColors;
         iso.DisplayStyle = DisplayStyle.Shading;
+        iso.SunlightIntensity = 55;
         var box3D = top.get_BoundingBox(null);
         var span = box3D.Max - box3D.Min;
         var steep = span.Z > Math.Max(span.X, span.Y) * .3;
@@ -421,7 +422,7 @@ internal static class SiteDrawing
         relief.ApplicationId = "SolidGround.Relief";
         var indexLines = DirectShape.CreateElement(doc, new ElementId(BuiltInCategory.OST_GenericModel));
         indexLines.ApplicationId = "SolidGround.IndexContours";
-        plan.SetElementOverrides(parcel.Id, new OverrideGraphicSettings().SetProjectionLineColor(new Color(204, 71, 30)).SetProjectionLineWeight(6));
+        plan.SetElementOverrides(parcel.Id, new OverrideGraphicSettings().SetProjectionLineColor(new Color(204, 71, 30)).SetProjectionLineWeight(8));
         if (parcel.CanBeHidden(iso)) iso.HideElements([parcel.Id]);
         doc.Regenerate();
         var planPort = Viewport.Create(doc, sheet.Id, plan.Id, Paper(5.94, 5.48));
@@ -549,11 +550,11 @@ internal static class SiteDrawing
         var ink = new SheetInk(doc, sheet, regular);
         ink.Note(11.77, 5.41, $"{parcel.Area * Math.Pow(ToFeet(1), 2):N0} sq ft", title);
         ink.Note(14.52, 5.41, $"{upper - lower:N2} ft", title);
-        ink.Note(11.77, 4.57, unit == LengthUnit.UsSurveyFoot ? "ELEVATION   /   U.S. SURVEY FT" : "ELEVATION   /   INTERNATIONAL FT", bold);
+        ink.Note(11.77, 4.57, unit == LengthUnit.UsSurveyFoot ? "ELEVATION   |   U.S. SURVEY FT" : "ELEVATION   |   INTERNATIONAL FT", bold);
         if (state.IndexLines is null)
         {
             ink.Note(15.48, 4.62, state.Vertical);
-            ink.Note(11.74, 1.47, $"{state.Retained:N0} retained at creation    /    {lower:F2} to {upper:F2} ft");
+            ink.Note(11.74, 1.47, $"{state.Retained:N0} retained at creation   |   {lower:F2} to {upper:F2} ft");
             ink.Note(10.85, 9.48, "N", bold, true);
             ink.Rule(10.85, 9.30, 10.85, 8.97);
             ink.Rule(10.85, 9.30, 10.76, 9.06);
@@ -568,9 +569,9 @@ internal static class SiteDrawing
 
             ink.Note(11.85 + i * 4.4 / count, 3.84, $"{(first + i) * step:0.##}", regular, true);
         }
-        ink.Note(11.77, 3.46, $"{interval:0.##} ft contours    /    {step:0.##} ft index and color breaks", bold);
+        ink.Note(11.77, 3.46, $"{interval:0.##} ft contours   |   {step:0.##} ft index and color breaks", bold);
         ink.Note(3.12, 1.65, $"1 in = {plan.Scale / 12} ft", bold);
-        ink.Note(3.12, 1.40, "17 × 11 in  /  Actual size");
+        ink.Note(3.12, 1.40, "17 × 11 in   |   Actual size");
         double bar = new[] { 1d, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000 }.Last(v => ToInternal(v) * 12 / plan.Scale < 2.15);
         double length = ToInternal(bar) * 12 / plan.Scale;
         ink.Rule(.77, 1.62, .77 + length / 2, 1.62, weight: 9);

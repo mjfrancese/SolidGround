@@ -503,3 +503,27 @@ on their badge instances after elevation and point edits. A separate
 peak edit moved the high marker across a site. Compact drawings grew
 by 0.38 to 1.97 MB relative to the previous six exports. Two models
 kept two existing sketch warnings apiece.
+
+## Vertical dividers and inset lighting
+
+The installed Revit 2027 SDK (RevitAPI.xml, Autodesk.Revit.DB.View.SunlightIntensity,
+View.DisplayStyle and OverrideGraphicSettings.SetProjectionLineWeight)
+documents directional light from 0 through 100 and the projection weight
+override. Revit scales model pens differently from annotation pens.
+The property uses model weight 8 and the orange title block sample uses
+annotation weight 7. Short vertical dividers separate related fields.
+Source names pass through as supplied.
+
+In a steep-site export, disabling directional light darkened the cliff.
+Maximum light clipped the summit. FlatColors exposed the boundaries of
+adjacent material meshes. The shaded view at intensity 55 keeps the
+original mesh and adjusts only the display materials. Steep facets get
+a lighter base tone to compensate for their darker presentation in Revit.
+The inset is illustrative and cannot be used for solar analysis.
+
+Six disposable Revit 2027.4 drawings produced pixel-identical sheet
+renders before closing and after reopening. The terrain triangle exports
+were byte-identical to those from the previous drawing revision. Terrain
+moves, individual point edits and property moves succeeded. Two drawings
+retained the same two sketch warnings each. The steep inset still shows
+more face contrast than the graphic reference.

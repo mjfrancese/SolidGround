@@ -125,7 +125,7 @@ internal static class ElevationBands
         ElementId Tone(Color color, double intensity)
         {
             // Reuse a small set of tones across edits, with a neutral midpoint.
-            double factor = 1 + Math.Clamp(Math.Round((intensity - 1) * 20), -5, 2) / 20;
+            double factor = 1 + Math.Clamp(Math.Round((intensity - 1) * 20), -7, 2) / 20;
             byte Channel(byte value) => (byte)Math.Min(255, Math.Round(value * factor));
             return MaterialId(new Color(Channel(color.Red), Channel(color.Green), Channel(color.Blue)));
         }
@@ -137,11 +137,12 @@ internal static class ElevationBands
             if (!IsTop(a, b, c))
             {
                 var outward = (b - a).CrossProduct(c - a).Normalize();
-                Add([a, b, c], side, relief == null ? side : Tone(sideColor, 1 - .19 * outward.X + .10 * outward.Y));
+                Add([a, b, c], side, relief == null ? side : Tone(sideColor, .85 - .14 * outward.X + .08 * outward.Y));
                 continue;
             }
             var n = (Normal(a).Normalize() + Normal(b).Normalize() + Normal(c).Normalize()).Normalize();
-            var light = .86 - .14 * n.X + .11 * n.Y;
+            // Lift steep faces while leaving headroom for highlights on level ground.
+            var light = .74 + .18 * (1 - n.Z) - .06 * n.X + .04 * n.Y;
             area += sign / 2;
             List<XYZ> verts = [a, b, c];
             double low = verts.Min(Band), high = verts.Max(Band);
