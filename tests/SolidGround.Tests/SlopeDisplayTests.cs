@@ -7,6 +7,20 @@ namespace SolidGround.Tests;
 public sealed class SlopeDisplayTests
 {
     [Fact]
+    public void AGapInsideTheCornerBoxStillPreventsThatCut()
+    {
+        var reader = new WKTReader();
+        var lot = reader.Read("POLYGON ((0 0,6 0,6 6,0 6,0 0))");
+        var low = reader.Read("POLYGON ((0 0,2 0,2 1,3 1,3 2,4 2,4 4,6 4,6 6,0 6,0 0))");
+        var gap = reader.Read("POLYGON ((3.85 2.05,3.95 2.05,3.95 2.15,3.85 2.15,3.85 2.05))");
+        var high = lot.Difference(low);
+        var result = SlopeDisplay.Smooth(new([low.Difference(gap), high, gap], [], 1, 1));
+        Assert.True(result[0].Union(result[1]).EqualsTopologically(lot.Difference(gap)));
+        Assert.True(result[0].Boundary.Covers(lot.Factory.CreatePoint(new Coordinate(4, 2))));
+        Assert.True(result[1].Length < high.Length);
+    }
+
+    [Fact]
     public void ClippedCornerTouchingAnIslandKeepsItsSharedVertex()
     {
         var reader = new WKTReader();

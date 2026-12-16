@@ -658,3 +658,30 @@ grade class and the display polygons preserved each grade area within
 between a reopened native fill total and the corresponding source area
 was 0.91 sq ft. Reopened PDFs matched pre-save renders. A uniform lift
 preserved the grade plan and a point edit changed it in each model.
+
+### Slope refresh time
+
+The display pass indexes ring segment envelopes once, including holes
+and missing coverage. At a valid shared turn, both arms extend past the
+quarter-cell box. Its open interior starts inside the convex band. If no
+edge can enter the interior, the closed band covers the box. Whenever
+an envelope could enter, the original full polygon coverage check still
+decides. This changes neither the cuts nor the underlying slope samples.
+
+The local Revit 2027.4 check raised each disposable terrain by 5 ft,
+then timed a 1 ft lift of its first interior vertex through transaction
+commit, including the installed updater. PDF export and area readback
+were outside the timer. The installed Revit 2027 SDK (RevitAPI.xml)
+documents SlabShapeEditor.ModifySubElement, Transaction.Commit,
+FilledRegion.Create, FilledRegion.GetBoundaries and Curve.GetEndPoint.
+
+In individual local runs the same first-interior-point operation on
+SG-001 took 29.70 s before and 23.80 s after. SG-001 and SG-005 matched
+the archived native areas and slope and dimension sheet renders.
+One SG-002 run differed from its archive by up to 10.82 sq ft per band.
+That run did not record which vertex Revit enumerated first, so the
+cause of the cross-run difference is unresolved. A separate SG-002
+check applied both algorithms to the same edited surface in one session.
+All polygons matched coordinate for coordinate, all six native areas
+matched exactly and the slope sheet renders were pixel-identical.
+These are local observations, not a guaranteed refresh time.

@@ -1,6 +1,7 @@
 ﻿using NetTopologySuite.Algorithm;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.Geometries.Prepared;
+using NetTopologySuite.Index.Strtree;
 using Shape = NetTopologySuite.Geometries.Geometry;
 
 namespace SolidGround.Core.SiteAnalysis;
@@ -16,6 +17,7 @@ public static class SlopeDisplay
         var turns = new Dictionary<Coordinate, List<Turn>>();
         var visits = new Dictionary<Coordinate, int>();
         var prepared = map.Bands.Select(PreparedGeometryFactory.Prepare).ToArray();
+        var edges = new STRtree<Envelope>();
         for (int band = 0; band < map.Bands.Length; band++)
         {
             foreach (var polygon in Polygons(map.Bands[band]))
@@ -26,6 +28,8 @@ public static class SlopeDisplay
                 for (int i = 0; i < points.Length - 1; i++)
                 {
                     var p = points[i];
+                    var edge = new Envelope(p, points[i + 1]);
+                    edges.Insert(edge, edge);
                     // Count even clipped or straight edges. A third visit means
                     // another ring also depends on this exact contact point.
                     visits[p] = visits.GetValueOrDefault(p) + 1;
@@ -54,7 +58,12 @@ public static class SlopeDisplay
             var (a, b) = pair[0].Convex ? (pair[0], pair[1]) : (pair[1], pair[0]);
             if (!a.Convex || b.Convex || a.Band == b.Band || a.X != b.X || a.Y != b.Y) continue;
             var box = new Envelope(p, new Coordinate(p.X + a.X * hx, p.Y + a.Y * hy));
-            if (prepared[a.Band].Covers(map.Bands[a.Band].Factory.ToGeometry(box)))
+            // The two arms enclose the convex quadrant. It stays inside that
+            // band unless another edge enters the open box. For any possible
+            // crossing (including a hole), use the full coverage predicate.
+            bool possibleCrossing = edges.Query(box).Any(e =>
+                e.MinX < box.MaxX && e.MaxX > box.MinX && e.MinY < box.MaxY && e.MaxY > box.MinY);
+            if (!possibleCrossing || prepared[a.Band].Covers(map.Bands[a.Band].Factory.ToGeometry(box)))
                 corners.Add((p, a, b.Band));
         }
 
