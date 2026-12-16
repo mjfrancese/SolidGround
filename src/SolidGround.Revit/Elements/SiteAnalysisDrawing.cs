@@ -235,7 +235,10 @@ internal static partial class SiteDrawing
                 var display = NetTopologySuite.Simplify.DouglasPeuckerSimplifier.Simplify(
                     NetTopologySuite.Precision.GeometryPrecisionReducer.Reduce(area, precision), 0);
                 var layer = new List<ElementId>();
-                foreach (var batch in Parts(display).Chunk(48)) Fill(batch);
+                var batches = suffix == "S"
+                    ? SlopeDisplay.Neighborhoods(display, data.Slope.PitchX, data.Slope.PitchY)
+                    : Parts(display).Chunk(48);
+                foreach (var batch in batches) Fill(batch);
                 if (suffix == "S" && layer.Count > 0) slopeLayers.Push(layer);
                 void Fill(N.Polygon[] batch)
                 {

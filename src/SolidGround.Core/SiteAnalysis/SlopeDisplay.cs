@@ -9,6 +9,43 @@ namespace SolidGround.Core.SiteAnalysis;
 /// <summary>Shared display edges only. Areas, directions and samples still come from SlopeMap.</summary>
 public static class SlopeDisplay
 {
+    private static (double X, double Y) Tile(double x, double y, double pitchX, double pitchY) =>
+        (Math.Floor(x / (12 * pitchX)), Math.Floor(y / (12 * pitchY)));
+
+    // Assign whole polygons to fixed neighborhoods. Never cut a ring at a
+    // tile boundary: a remote insertion must not repack the rest of the site.
+    public static IEnumerable<Polygon[]> Neighborhoods(Shape display, double pitchX, double pitchY)
+    {
+        var groups = Polygons(display).GroupBy(p =>
+        {
+            var box = p.EnvelopeInternal;
+            return Tile(box.MinX, box.MinY, pitchX, pitchY);
+        });
+        foreach (var group in groups)
+        {
+            var batches = new List<(List<Polygon> Members, HashSet<Coordinate> Vertices)>();
+            foreach (var polygon in group)
+            {
+                // Revit rejects loops meeting at a vertex, even at a single
+                // corner. Keep self-touching shell/hole cases on their own.
+                var points = polygon.Coordinates.ToHashSet();
+                if (points.Count != polygon.NumPoints - polygon.NumInteriorRings - 1)
+                {
+                    yield return [polygon];
+                    continue;
+                }
+                int i = batches.FindIndex(b => b.Members.Count < 48 && !b.Vertices.Overlaps(points));
+                if (i < 0) batches.Add(([polygon], points));
+                else
+                {
+                    batches[i].Members.Add(polygon);
+                    batches[i].Vertices.UnionWith(points);
+                }
+            }
+            foreach (var batch in batches) yield return [.. batch.Members];
+        }
+    }
+
     private sealed record Turn(int Band, bool Convex, int X, int Y);
 
     public static Shape[] Smooth(SlopeMap map)
@@ -69,14 +106,17 @@ public static class SlopeDisplay
 
         // The triangle between midpoints has area hx*hy/2. Moving its middle
         // vertex toward the old corner scales that transfer linearly. Balance
-        // the two directions for each color pair without moving any sample center.
-        var counts = corners.CountBy(c => (c.From.Band, c.To)).ToDictionary();
+        // each color pair within its neighborhood so a distant edit cannot
+        // change the transfer fraction here. Unpaired turns remain uncut.
+        (double, double) Neighborhood(Coordinate p) => Tile(p.X, p.Y, map.PitchX, map.PitchY);
+        var counts = corners.CountBy(c => (Neighborhood(c.P), c.From.Band, c.To)).ToDictionary();
         var cuts = new Dictionary<Coordinate, (Coordinate H, Coordinate V, Coordinate? Middle)>();
         foreach (var (p, from, to) in corners)
         {
-            int reverse = counts.GetValueOrDefault((to, from.Band));
+            var tile = Neighborhood(p);
+            int reverse = counts.GetValueOrDefault((tile, to, from.Band));
             if (reverse == 0) continue;
-            double fraction = Math.Min(1, (double)reverse / counts[(from.Band, to)]);
+            double fraction = Math.Min(1, (double)reverse / counts[(tile, from.Band, to)]);
             double x = from.X * hx, y = from.Y * hy;
             cuts[p] = (new(p.X + x, p.Y), new(p.X, p.Y + y),
                 fraction == 1 ? null : new(p.X + x * fraction / 2, p.Y + y * fraction / 2));

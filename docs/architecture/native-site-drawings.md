@@ -641,7 +641,8 @@ The source and edited grade maps keep their original samples, directions
 and clipped areas. Only the polygons passed to the native filled regions
 change. At a shared two-color turn, take half a cell along each arm and
 join those points through a shared middle vertex. Balance the triangle
-areas exchanged in each direction for that pair of colors. An unmatched
+areas exchanged in each direction for that pair of colors within each
+12 by 12 sample neighborhood. An unmatched
 pair keeps its original corners. Parcel edges, missing support, clipped
 short arms and junctions remain fixed. Count every ring visiting a vertex
 before selecting corners, including clipped contacts with islands.
@@ -690,8 +691,7 @@ These are local observations, not a guaranteed refresh time.
 
 Each terrain change still samples the edited Revit surface and computes
 the full slope map, including the shared, area-balanced display edges.
-A local edit can change distant cuts because the balance uses the whole
-parcel. The drawing pass restricts reuse to the previous slope page's
+The drawing pass restricts reuse to the previous slope page's
 tracked analysis fills. It reads their actual boundaries and matches
 the fill type and sorted undirected line segments of each requested
 batch, including holes. Coordinates round to nine decimal feet for
@@ -723,3 +723,36 @@ Four exported slope renders matched exactly. PDF drawing order still
 varied on the two partial redraws. Of 1,196,800 pixels, 6,899 and
 4,298 differed respectively, all at color transitions in the reference
 render. No pixel within a uniform 3 by 3 neighborhood changed.
+
+### Geographic slope updates
+
+A parcel-wide transfer ratio previously let a new corner move distant
+edges. Each pair of colors now balances within a fixed 12 by 12 block
+of sample pitches anchored at the local coordinate origin. The size
+keeps the calculation local while allowing opposite turns to pair.
+Corners with no local counterpart stay square. The classifier, cell
+spacing, source areas and downhill directions are unchanged.
+
+For drawing, group whole polygons using the lower left of each envelope
+on that same grid. This keeps a new island from shifting subsequent
+batches across the parcel. Never cut a polygon at a block boundary.
+A large connected polygon can still span multiple blocks. Group rings
+without shared vertices, keeping the existing 48 polygon limit and the
+existing Revit split fallback. Other analysis pages keep their prior
+grouping. The installed Revit 2027 SDK RevitAPI.xml documents the
+FilledRegion.Create(Document, ElementId, ElementId, IList<CurveLoop>)
+loop requirements. The native matching and ordering APIs are unchanged.
+
+On the three disposable Revit 2027.4 models above, second edits at the
+same recorded vertices took 3.66, 1.59 and 1.41 s. First edits still took
+21.68, 11.66 and 7.73 s. Grouping alone took 14.88 s on the first model's
+second edit. These single-run observations include transaction commit.
+
+Independent redraws after the second edits matched every typed native
+boundary segment to eight decimal feet. All 16,311 in-parcel sample
+centers retained their classes. Before drawing precision the maximum
+absolute band area change was below 0.000000001 sq ft. After drawing,
+the maximum discrepancy from measured areas fell from 1.35 to 1.33 sq ft.
+PDF render comparisons against the new full redraw differed at 929,
+0 and 143 pixels out of 1,196,800 respectively, all at color transitions.
+The new local cuts intentionally differ from the former parcel-wide cuts.

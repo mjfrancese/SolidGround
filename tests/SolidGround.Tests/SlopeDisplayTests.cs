@@ -7,6 +7,46 @@ namespace SolidGround.Tests;
 public sealed class SlopeDisplayTests
 {
     [Fact]
+    public void DistantTurnsCannotRebalanceAnUnchangedStaircase()
+    {
+        var reader = new WKTReader();
+        var lot = reader.Read("POLYGON ((0 0,8 0,8 8,0 8,0 0))");
+        var low = reader.Read("POLYGON ((0 0,2 0,2 2,4 2,4 4,6 4,6 8,0 8,0 0))");
+        var high = lot.Difference(low);
+        var far = reader.Read("POLYGON ((24 0,32 0,32 8,24 8,24 0))");
+        var patch = reader.Read("POLYGON ((26 2,29 2,29 6,26 6,26 2))");
+        var missing = lot.Factory.CreatePolygon();
+        var before = SlopeDisplay.Smooth(new([low, high, missing], [], 1, 1));
+        var after = SlopeDisplay.Smooth(new([low.Union(patch), high.Union(far.Difference(patch)), missing], [], 1, 1));
+        Assert.True(before[0].Length < low.Length);
+        Assert.True(before[0].EqualsTopologically(after[0].Intersection(lot)));
+        Assert.Equal(low.Area + patch.Area, after[0].Area, 8);
+    }
+
+    [Fact]
+    public void NeighborhoodsKeepWholeRingsAndIgnoreRemoteInsertions()
+    {
+        var reader = new WKTReader();
+        var island = (Polygon)reader.Read("POLYGON ((1 1,14 1,14 6,1 6,1 1),(2 2,3 2,3 3,2 3,2 2))");
+        var nearby = (Polygon)reader.Read("POLYGON ((1 7,2 7,2 8,1 8,1 7))");
+        var contact = (Polygon)reader.Read("POLYGON ((2 8,3 8,3 9,2 9,2 8))");
+        var remote = (Polygon)reader.Read("POLYGON ((-5 0,-4 0,-4 1,-5 1,-5 0))");
+        Polygon[][] Groups(params Polygon[] parts) =>
+            SlopeDisplay.Neighborhoods(island.Factory.CreateMultiPolygon(parts), 1, 1).ToArray();
+
+        var before = Groups(island, nearby, contact);
+        var after = Groups(remote, island, nearby, contact);
+        Assert.Equal(2, before.Length);
+        Assert.Equal(3, after.Length);
+        Assert.Same(remote, Assert.Single(after[0]));
+        Assert.Same(island, after[1][0]);
+        Assert.Same(nearby, after[1][1]);
+        Assert.Same(contact, Assert.Single(after[2]));
+        Assert.Equal(before[0], after[1]);
+        Assert.Equal(before[1], after[2]);
+    }
+
+    [Fact]
     public void AGapInsideTheCornerBoxStillPreventsThatCut()
     {
         var reader = new WKTReader();
