@@ -901,7 +901,8 @@ public sealed class CreateToposolidCommand : IExternalCommand
 
         try
         {
-            if (isParcelAoi) cut = new TerrainCut(profiles, sourceGrid, outcome.Payload.Provenance.LocalFrame, constantZInternal);
+            if (isParcelAoi) cut = new TerrainCut(profiles, sourceGrid, outcome.Payload.Provenance.LocalFrame,
+                constantZInternal, points, context.ShortCurveToleranceInternal);
             toposolid = ToposolidCreationService.Create(
                 document, cut?.Profiles ?? profiles, points, context.ToposolidType.Id, context.Level.Id, ToposolidCreationService.DefaultStrategy);
 

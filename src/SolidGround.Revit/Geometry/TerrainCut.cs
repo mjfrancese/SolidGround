@@ -11,6 +11,7 @@ namespace SolidGround.Revit.Geometry;
 internal sealed class TerrainCut
 {
     internal List<CurveLoop> Profiles { get; } = [];
+    private readonly List<XYZ> edgePoints = [];
     private readonly Dictionary<(double X, double Y), double> heights = [];
     private readonly double plane;
     internal int StationCount => heights.Count;
@@ -19,12 +20,24 @@ internal sealed class TerrainCut
 
     private static (double, double) Key(XYZ p) => (Math.Round(p.X, 6), Math.Round(p.Y, 6));
 
-    internal TerrainCut(IList<CurveLoop> loops, ElevationGrid source, LocalCoordinateFrame frame, double minimum)
+    // The 2027.4 paired sketches exhibited repeated warnings within 0.2°
+    // of horizontal, vertical and diagonal axes. This selects construction
+    // only. The curve and its stations keep their actual coordinates.
+    internal static bool UseEdgePoints(double dx, double dy)
+    {
+        double angle = Math.Atan2(dy, dx);
+        double deviation = Math.Abs(Math.IEEERemainder(angle, Math.PI / 4));
+        return deviation > 0 && deviation < .2 * Math.PI / 180;
+    }
+
+    internal TerrainCut(IList<CurveLoop> loops, ElevationGrid source, LocalCoordinateFrame frame, double minimum,
+        IList<XYZ> points, double shortCurveTolerance)
     {
         var unit = RevitUnitConversion.ToForgeTypeId(frame.OutputUnit);
         var horizontal = frame.ProjectedHorizontalReference.Unit.LinearUnit!.Value;
         double pitch = RevitUnitConversion.ToInternal(Math.Min(source.CellSizeX, source.CellSizeY), horizontal);
         retainedMinimum = plane = minimum;
+        (double X, double Y)[]? retained = null;
         var rings = new List<List<XYZ>>();
         foreach (var loop in loops)
         {
@@ -33,6 +46,9 @@ internal sealed class TerrainCut
             foreach (Curve curve in loop)
             {
                 int n = (int)Math.Ceiling(curve.Length / pitch);
+                var a = curve.GetEndPoint(0);
+                var b = curve.GetEndPoint(1);
+                bool singleRun = UseEdgePoints(b.X - a.X, b.Y - a.Y);
                 for (int i = 0; i < n; i++)
                 {
                     var p = curve.Evaluate((double)i / n, true);
@@ -44,6 +60,19 @@ internal sealed class TerrainCut
                         double height = UnitUtils.ConvertToInternalUnits(frame.ToLocal(new Coordinate3D(xy.X, xy.Y, z)).Elevation, unit);
                         heights[Key(p)] = height;
                         plane = Math.Min(plane, height);
+                    }
+                    if (singleRun && i > 0)
+                    {
+                        // At very close spacing Revit used one vertex for both
+                        // inputs. Preserve the original sketch position and height.
+                        retained ??= points.Select(q => (q.X, q.Y)).ToArray();
+                        double x = p.X, y = p.Y;
+                        if (!Array.Exists(retained, q => Math.Abs(q.X - x) <= shortCurveTolerance
+                            && double.Hypot(q.X - x, q.Y - y) <= shortCurveTolerance))
+                        {
+                            edgePoints.Add(p);
+                            continue;
+                        }
                     }
                     ring.Add(p);
                 }
@@ -74,6 +103,11 @@ internal sealed class TerrainCut
             top.Document.Regenerate();
         }
         var editor = top.GetSlabShapeEditor();
+        if (edgePoints.Count > 0)
+        {
+            editor.AddPoints(edgePoints.Select(p => new XYZ(p.X, p.Y, plane)).ToList());
+            top.Document.Regenerate();
+        }
         var vertices = editor.SlabShapeVertices;
         int applied = 0;
         for (int i = 0; i < vertices.Size; i++)
