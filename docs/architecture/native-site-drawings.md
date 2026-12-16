@@ -11,7 +11,7 @@ field verification. It is unsuitable for surveying or foundation grading.
 
 The command creates a new project using the optional site template below.
 Without that file it builds the same sheet in a blank imperial project.
-It loads one SolidGround title block in the blank workflow. It never
+It loads a title block and spot badge family in the blank workflow. It never
 copies the active project, purges existing content
 or writes shared coordinates to the drawing. Only the new document is
 closed. A failure during this optional action leaves the original committed
@@ -33,7 +33,7 @@ partial coverage notice. Blank space alone cannot distinguish a missing
 elevation from a surface that never crosses a contour.
 
 The plan and isometric are native views on a sheet with an ANSI B
-title block family and four project text types. The blank project's default
+title block family and five project text types. The blank project's default
 system content remains. Scale comes from the model bounds and measured
 viewport extents. The plan-to-paper transform locates the modeled high and
 low vertices and selected major contours on the upper terrain facets. Labels
@@ -57,11 +57,11 @@ template-aware builds. Move the file elsewhere to use the blank workflow.
 This does not change Revit's default project template. The add-in always
 composes the export in a separate document.
 
-The empty template starts with decimal feet, four text styles, two reusable
+The empty template starts with decimal feet, five text styles, two reusable
 view templates, a SolidGround title block and four views. The aerial context
 view hides the terrain and contains no imagery. Use only sourced imagery.
 Keep sheet SG-01, the Site - Existing terrain and Site - Landform view names,
-and the SG - Note, SG - Heading, SG - White and SG - Title type names. Leave the viewports
+and the SG - Note, SG - Heading, SG - White, SG - Spot and SG - Title type names. Leave the viewports
 unplaced. SolidGround fits the views and places both viewports once terrain
 exists. Manual projects require manual placement and annotation. Revit
 project length display and the declared foot definition on the exported
@@ -403,9 +403,9 @@ Its header, rules, fixed headings and color swatches are family elements.
 Instance visibility parameters select one of one through eight swatches.
 With at most 32 minor intervals and five per band, an unaligned range
 can intersect at most eight bands. The sheet number, numeric labels and
-leaders are project annotations. The plan and shaded view use two derived
-Generic Model DirectShapes for the colored mesh with fine contours and
-the darker index curves. Exclude both from takeoffs. They are hidden in the
+leaders are project annotations. The plan and shaded view use three derived
+Generic Model DirectShapes for the plan mesh, shaded landform and
+the darker index curves. Exclude all three from takeoffs. They are hidden in the
 other existing plan and 3D views. New views can show both surfaces.
 The original editable toposolid retains the source provenance.
 Near-vertical skirt triangles can have tiny positive projected area.
@@ -454,7 +454,7 @@ The graphic key, north arrow and header are title block linework and text.
 The project supplies the CRS, point cap, source count, retained count and
 creation warnings. The parcel perimeter sums the lengths of all sketch
 rings in the selected foot definition. Earlier generated sheets keep
-their original family and single display object when edited.
+their original family and display objects when edited.
 
 Additional API references verified in the installed Revit 2027.4
 RevitAPI.xml include Categories.NewSubcategory, Category.LineColor,
@@ -470,3 +470,36 @@ moves, and point edits and parcel moves committed. Two models kept two
 existing off-axis warnings apiece. The full projected viewport bounds
 include blank space beyond the 3D panel, so inspect the visible landform
 in the export when evaluating the inset.
+
+## Shaded landform, elevation badges and north arrow
+
+The plan keeps its unshaded legend colors. A separate 3D display uses
+the same clipped triangle coordinates, with neutral side materials and
+a limited set of tones based on averaged incident face normals. These
+tones compensate for highlights in Revit’s shaded view. They do not
+smooth or resample the terrain. The camera turns elongated sites across
+the panel and selects the other diagonal for steep western high ground.
+The viewport centers the projected mesh using the actual Revit transform.
+
+The title block carries the split north arrow. Grid north is identified
+beside the projected CRS because the plan is oriented to the grid.
+The SolidGround - Elevation badge generic annotation family supplies
+two dark backplates. The updater repositions those instances and
+regenerates the white spot notes and leaders. BuildTitleBlock generates
+the badge companion from the English-Imperial Generic Annotation template.
+The supplied project template embeds both families.
+
+Installed 2027.4 RevitAPI.xml references for this revision include
+View.GetViewDisplayModel, ViewDisplayModel.SmoothEdges, View.SetViewDisplayModel,
+View3D.SetOrientation and SaveOrientation, ViewOrientation3D, XYZ.GetLength,
+GetModelToProjectionTransforms, GetProjectionToSheetTransform,
+Viewport.GetBoxCenter, Transform.OfPoint, Document.LoadFamily(string),
+FamilySymbol.IsActive and Activate, ItemFactoryBase.NewFamilyInstance(XYZ,
+FamilySymbol, View), FamilyInstance.Location and LocationPoint.Point.
+
+Six installed-updater trials in Revit 2027.4 retained matching before
+and reopened sheet renders. The high and low notes remained centered
+on their badge instances after elevation and point edits. A separate
+peak edit moved the high marker across a site. Compact drawings grew
+by 0.38 to 1.97 MB relative to the previous six exports. Two models
+kept two existing sketch warnings apiece.

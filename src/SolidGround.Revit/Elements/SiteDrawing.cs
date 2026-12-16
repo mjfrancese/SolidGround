@@ -34,10 +34,13 @@ internal static class SiteDrawing
     private static IEnumerable<T> Collect<T>(Document doc) where T : Element =>
         new FilteredElementCollector(doc).OfClass(typeof(T)).Cast<T>();
 
-    private sealed class SheetInk(Document doc, ViewSheet sheet, ElementId regular)
+    private sealed class SheetInk(Document doc, View sheet, ElementId regular)
     {
         internal List<string> Ids { get; } = [];
         internal FilledRegion Block(double x, double y, double width, double height, Color color)
+            => Polygon(color, Paper(x, y), Paper(x + width, y), Paper(x + width, y + height), Paper(x, y + height));
+
+        internal FilledRegion Polygon(Color color, params XYZ[] corners)
         {
             var name = $"SG - Fill {color.Red}-{color.Green}-{color.Blue}";
             var types = Collect<FilledRegionType>(doc).ToArray();
@@ -49,9 +52,8 @@ internal static class SiteDrawing
                 type.ForegroundPatternColor = color;
                 type.BackgroundPatternId = ElementId.InvalidElementId;
             }
-            var corners = new[] { Paper(x, y), Paper(x + width, y), Paper(x + width, y + height), Paper(x, y + height) };
             var loop = new CurveLoop();
-            for (int i = 0; i < 4; i++) loop.Append(Line.CreateBound(corners[i], corners[(i + 1) % 4]));
+            for (int i = 0; i < corners.Length; i++) loop.Append(Line.CreateBound(corners[i], corners[(i + 1) % corners.Length]));
             var fill = FilledRegion.Create(doc, type.Id, sheet.Id, [loop]);
 
             var invisible = FilledRegion.GetValidLineStyleIdsForFilledRegion(doc)
@@ -78,10 +80,33 @@ internal static class SiteDrawing
         }
     }
 
+    internal const string BadgeName = "SolidGround - Elevation badge";
+    private static void BuildBadge(Application app, string path)
+    {
+        var template = Path.Combine(app.FamilyTemplatePath, "English-Imperial", "Annotations", "Generic Annotation.rft");
+        var doc = app.NewFamilyDocument(template);
+        try
+        {
+            using var tx = new Transaction(doc, "Draw elevation badge");
+            tx.Start();
+            var notes = Collect<TextNote>(doc).ToArray();
+            var view = notes.Length > 0 ? (View)doc.GetElement(notes[0].OwnerViewId) :
+                Collect<View>(doc).First(v => !v.IsTemplate && v.ViewType != ViewType.Internal);
+            foreach (var note in notes) doc.Delete(note.Id);
+            var ink = new SheetInk(doc, view, ElementId.InvalidElementId);
+            ink.Polygon(new Color(19, 62, 61), Paper(-.55, -.118), Paper(.55, -.118), Paper(.575, -.093),
+                Paper(.575, .093), Paper(.55, .118), Paper(-.55, .118), Paper(-.575, .093), Paper(-.575, -.093));
+            if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("Could not create the elevation badge.");
+            doc.SaveAs(path, new SaveAsOptions { Compact = true });
+        }
+        finally { doc.Close(false); }
+    }
+
     internal const string TitleBlockName = "SolidGround - Terrain 17 x 11";
     internal static void BuildTitleBlock(Application app, string path)
     {
         var template = Path.Combine(app.FamilyTemplatePath, "English-Imperial", "Titleblocks", "B - 17 x 11.rft");
+        BuildBadge(app, Path.Combine(Path.GetDirectoryName(path)!, BadgeName + ".rfa"));
         var doc = app.NewFamilyDocument(template);
         try
         {
@@ -147,13 +172,13 @@ internal static class SiteDrawing
             ink.Note(14.21, 2.41, "HI / LO", bold);
             ink.Note(14.94, 2.41, "Spot heights");
             ink.Note(16.33, .69, "SITE REVIEW ONLY   /   NOT A SURVEY", accent, right: true);
-            ink.Note(10.82, 9.48, "N", bold, true);
-            ink.Rule(10.82, 9.27, 10.70, 8.88, frame);
-            ink.Rule(10.82, 9.27, 10.94, 8.88, frame);
-            ink.Rule(10.70, 8.88, 10.82, 8.98, frame);
-            ink.Rule(10.94, 8.88, 10.82, 8.98, frame);
-            ink.Rule(10.82, 9.27, 10.82, 8.98, frame);
-            ink.Note(10.82, 8.69, "GRID", regular, true);
+            var north = Style("SG - North", .18, true);
+            doc.GetElement(north).get_Parameter(BuiltInParameter.LINE_COLOR).Set(19 + 62 * 256 + 61 * 65536);
+            ink.Note(10.84, 9.41, "N", north, true);
+            // Match the split pennant in the elevation-plan reference.
+            ink.Polygon(green, Paper(10.84, 9.24), Paper(10.69, 8.72), Paper(10.84, 8.82),
+                Paper(10.99, 8.72));
+            ink.Polygon(new Color(254, 254, 253), Paper(10.84, 9.12), Paper(10.84, 8.86), Paper(10.94, 8.79));
 
             var fm = doc.FamilyManager;
             if (fm.CurrentType == null) fm.NewType("ANSI B");
@@ -195,7 +220,13 @@ internal static class SiteDrawing
             }
         }
         plan.DisplayStyle = DisplayStyle.HLR;
+
         iso.DisplayStyle = DisplayStyle.Shading;
+        using (var display = iso.GetViewDisplayModel())
+        {
+            display.SmoothEdges = true;
+            iso.SetViewDisplayModel(display);
+        }
         static OverrideGraphicSettings Pen(byte gray, int weight) => new OverrideGraphicSettings()
             .SetProjectionLineColor(new Color(gray, gray, gray)).SetProjectionLineWeight(weight);
         plan.SetCategoryOverrides(major, Pen(60, 3));
@@ -204,6 +235,8 @@ internal static class SiteDrawing
         iso.SetCategoryOverrides(minor, Pen(126, 1));
         var path = familyPath ?? Path.Combine(Path.GetDirectoryName(TemplatePath)!, TitleBlockName + ".rfa");
         if (!doc.LoadFamily(path, out var family)) throw new InvalidOperationException("Cannot load the SolidGround title block.");
+        var badgePath = Path.Combine(Path.GetDirectoryName(path)!, BadgeName + ".rfa");
+        if (!doc.LoadFamily(badgePath)) throw new InvalidOperationException("Cannot load the SolidGround elevation badge.");
         var sheet = ViewSheet.Create(doc, family.GetFamilySymbolIds().Single());
         sheet.SheetNumber = number;
         sheet.Name = "Existing terrain";
@@ -224,6 +257,9 @@ internal static class SiteDrawing
         doc.GetElement(white).get_Parameter(BuiltInParameter.TEXT_BACKGROUND).Set(1);
         foreach (var style in new[] { regular, bold, title })
             doc.GetElement(style).get_Parameter(BuiltInParameter.LINE_COLOR).Set(19 + 62 * 256 + 61 * 65536);
+        var badge = Style("SG - Spot", .113, true);
+        doc.GetElement(badge).get_Parameter(BuiltInParameter.LINE_COLOR).Set(250 + 253 * 256 + 248 * 65536);
+        doc.GetElement(badge).get_Parameter(BuiltInParameter.TEXT_BACKGROUND).Set(1);
         return new(plan, iso, sheet, regular, bold, title);
     }
 
@@ -270,6 +306,8 @@ internal static class SiteDrawing
             Directory.CreateDirectory(folder);
             BuildTitleBlock(app, family);
         }
+        var badgePath = Path.Combine(folder, BadgeName + ".rfa");
+        if (!File.Exists(badgePath)) BuildBadge(app, badgePath);
         return app.NewProjectDocument(UnitSystem.Imperial);
     }
 
@@ -360,12 +398,27 @@ internal static class SiteDrawing
         ink.Note(16.33, 10.23, number, white, right: true);
         ink.Note(11.77, 1.80, $"MODEL    /    {payload.Provenance.SimplificationRequest.PointBudget:N0} POINT CAP", bold);
         ink.Note(11.77, 1.45, $"{points.Count:N0} retained  /  {payload.Provenance.OriginalPointCount:N0} source points", bold);
-        ink.Note(11.10, 1.45, frame.ProjectedHorizontalReference.CoordinateReferenceSystem.ToString(), bold, right: true);
+        ink.Note(11.10, 1.45, $"GRID NORTH    /    {frame.ProjectedHorizontalReference.CoordinateReferenceSystem}", bold, right: true);
         ink.Note(.65, .69, source.Length <= 85 ? source : "See embedded terrain provenance for source details.");
         if (hasMissingData) ink.Note(3.5, 9.47, "PARTIAL COVERAGE    /    Missing elevations do not indicate flat ground.", bold);
         plan.DisplayStyle = DisplayStyle.FlatColors;
+        iso.DisplayStyle = DisplayStyle.Shading;
+        var box3D = top.get_BoundingBox(null);
+        var span = box3D.Max - box3D.Min;
+        var steep = span.Z > Math.Max(span.X, span.Y) * .3;
+        // Face steep high ground from the lower side and turn narrow parcels across the panel.
+        var angle = steep && hi.X < (box3D.Min.X + box3D.Max.X) * .5 ? -36 : span.Y > span.X * 2 ? 63 : span.Y > span.X * 1.5 ? 55 : 36;
+        var azimuth = angle * Math.PI / 180;
+        var right = new XYZ(Math.Cos(azimuth), -Math.Sin(azimuth), 0);
+        var up = new XYZ(Math.Sin(azimuth) * .65, Math.Cos(azimuth) * .65, Math.Sqrt(1 - .65 * .65));
+        var forward = up.CrossProduct(right);
+        using (var orientation = new ViewOrientation3D((box3D.Min + box3D.Max) * .5 - forward * span.GetLength() * 2, up, forward))
+            iso.SetOrientation(orientation);
+        iso.SaveOrientation();
         var surface = DirectShape.CreateElement(doc, new ElementId(BuiltInCategory.OST_GenericModel));
         surface.ApplicationId = SiteState.Key;
+        var relief = DirectShape.CreateElement(doc, new ElementId(BuiltInCategory.OST_GenericModel));
+        relief.ApplicationId = "SolidGround.Relief";
         var indexLines = DirectShape.CreateElement(doc, new ElementId(BuiltInCategory.OST_GenericModel));
         indexLines.ApplicationId = "SolidGround.IndexContours";
         plan.SetElementOverrides(parcel.Id, new OverrideGraphicSettings().SetProjectionLineColor(new Color(204, 71, 30)).SetProjectionLineWeight(6));
@@ -380,15 +433,15 @@ internal static class SiteDrawing
         {
             if (view.Id == plan.Id || view.Id == iso.Id)
             {
-                view.HideElements([top.Id]);
+                view.HideElements([top.Id, view.Id == plan.Id ? relief.Id : surface.Id]);
                 view.SetElementOverrides(indexLines.Id, new OverrideGraphicSettings()
                     .SetProjectionLineWeight(view.Id == plan.Id ? 4 : 2).SetProjectionLineColor(new Color(38, 85, 73)));
-                view.SetElementOverrides(surface.Id, new OverrideGraphicSettings().SetProjectionLineWeight(1).SetProjectionLineColor(new Color(118, 142, 132)));
+                view.SetElementOverrides(view.Id == plan.Id ? surface.Id : relief.Id, new OverrideGraphicSettings().SetProjectionLineWeight(1).SetProjectionLineColor(view.Id == plan.Id ? new Color(118, 142, 132) : new Color(155, 171, 157)));
             }
-            else if (surface.CanBeHidden(view)) view.HideElements([surface.Id, indexLines.Id]);
+            else if (surface.CanBeHidden(view)) view.HideElements([surface.Id, indexLines.Id, relief.Id]);
         }
         var state = new SiteState(top.UniqueId, parcel.UniqueId, sheet.UniqueId, planPort.UniqueId, isoPort.UniqueId,
-            datum, unit, frame.VerticalReference.Datum.ToString(), points.Count, [], indexLines.UniqueId);
+            datum, unit, frame.VerticalReference.Datum.ToString(), points.Count, [], indexLines.UniqueId, Relief: relief.UniqueId);
         var result = Refresh(doc, top, parcel, sheet, surface, state);
         StartingViewSettings.GetStartingViewSettings(doc).ViewId = sheet.Id;
         if (tx.Commit() != TransactionStatus.Committed || failures.HasBlockingFailure)
@@ -425,7 +478,8 @@ internal static class SiteDrawing
         double interval = Interval(upper - lower), step = interval * 5;
         int first = (int)Math.Floor(lower / step), count = (int)Math.Floor(upper / step) - first + 1;
         var indexLines = state.IndexLines is null ? null : doc.GetElement(state.IndexLines) as DirectShape;
-        var candidates = ElevationBands.Draw(doc, surface, indexLines, triangles, p => Elevation(p) / step, first, count);
+        var relief = state.Relief == null ? null : doc.GetElement(state.Relief) as DirectShape;
+        var candidates = ElevationBands.Draw(doc, surface, indexLines, relief, triangles, p => Elevation(p) / step, first, count);
         var box = top.get_BoundingBox(null);
         var pb = parcel.get_BoundingBox(null);
         double x0 = Math.Min(box.Min.X, pb.Min.X), x1 = Math.Max(box.Max.X, pb.Max.X);
@@ -480,10 +534,11 @@ internal static class SiteDrawing
         planPort.SetBoxCenter(Paper(5.94, 5.48));
         isoPort.SetBoxCenter(Paper(14.05, 7.66));
         doc.Regenerate();
-        var center = (bounds.Min + bounds.Max) * .5;
-        var dx = (horizontal.Min + horizontal.Max) * .5 - center.DotProduct(iso.RightDirection);
-        var dy = (vertical.Min + vertical.Max) * .5 - center.DotProduct(iso.UpDirection);
-        isoPort.SetBoxCenter(Paper(14.05, 7.66) - new XYZ(dx, dy, 0) / iso.Scale);
+        var projection = iso.GetModelToProjectionTransforms().Single().GetModelToProjectionTransform();
+        var paper = isoPort.GetProjectionToSheetTransform();
+        var anchor = paper.OfPoint(projection.OfPoint(XYZ.Zero));
+        var midpoint = new XYZ((horizontal.Min + horizontal.Max) * .5, (vertical.Min + vertical.Max) * .5, 0);
+        isoPort.SetBoxCenter(isoPort.GetBoxCenter() + Paper(14.05, 7.66) - new XYZ(anchor.X, anchor.Y, 0) - midpoint / iso.Scale);
         doc.Regenerate();
         var a = Extent(planPort);
         var ib = Extent(isoPort);
@@ -553,6 +608,9 @@ internal static class SiteDrawing
             }
             return true;
         }
+        var badge = Collect<FamilySymbol>(doc).FirstOrDefault(f => f.FamilyName == BadgeName);
+        if (badge != null && !badge.IsActive) badge.Activate();
+        var badges = new List<string>();
         var occupied = new List<(double X, double Y)>();
         void Spot(XYZ pt, string text, int side)
         {
@@ -566,26 +624,43 @@ internal static class SiteDrawing
                             from sign in new[] { x < 5.94 ? -1 : 1, x < 5.94 ? 1 : -1 }
                             let tx = x + sign * run
                             let ty = y + direction * rise
-                            where tx is > 1.04 and < 10.77 && ty is > 2.05 and < 9.15
+                            where tx is > 1.04 and < 10.76 && ty is > 2.05 and < 9.15
                             where !(tx > 10.05 && ty > 8.55)
-                            where occupied.All(o => Math.Abs(o.X - tx) > 1.18 || Math.Abs(o.Y - ty) > .36)
+                            where occupied.All(o => Math.Abs(o.X - tx) > 1.28 || Math.Abs(o.Y - ty) > .36)
                             where Clear(tx, ty, .62)
                             orderby (Inside(tx, ty) ? 3 : 0) + rise + run + (direction == side ? 0 : .4)
                             select (tx, ty, sign);
             var label = positions.First();
             ink.Rule(x - .047, y, x + .047, y, weight: 4);
             ink.Rule(x, y - .047, x, y + .047, weight: 4);
-            var halfWidth = .39 + .05 * (text.Length - 8);
+            var halfWidth = badge == null ? .39 + .05 * (text.Length - 8) : .575;
             var elbow = label.tx - label.sign * (halfWidth + .18);
             ink.Rule(x, y, elbow, label.ty, weight: 2);
             ink.Rule(elbow, label.ty, label.tx - label.sign * halfWidth, label.ty, weight: 2);
-            ink.Note(label.tx, label.ty, text, bold, true);
+            if (badge != null)
+            {
+                var position = Paper(label.tx, label.ty);
+                var previous = state.Badges?.ElementAtOrDefault(badges.Count);
+                if (previous != null && doc.GetElement(previous) is FamilyInstance existing &&
+                    existing.OwnerViewId == sheet.Id && existing.Symbol.Id == badge.Id)
+                {
+                    var location = (LocationPoint)existing.Location;
+                    location.Point = position;
+                    badges.Add(previous);
+                }
+                else badges.Add(doc.Create.NewFamilyInstance(position, badge, sheet).UniqueId);
+            }
+            ink.Note(label.tx, label.ty, text, badge == null ? bold : Style("Spot"), true);
             occupied.Add((label.tx, label.ty));
             occupied.Add((x, y));
         }
         int side = hi.Y >= lo.Y ? 1 : -1;
         Spot(hi, $"HI  {upper:F2}", side);
         if (hi.DistanceTo(lo) > 1e-8) Spot(lo, $"LO  {lower:F2}", -side);
+        // A flat surface has just one spot. Remove the second generated badge when it disappears.
+        foreach (var id in state.Badges?.Skip(badges.Count) ?? [])
+            if (doc.GetElement(id) is FamilyInstance extra && extra.OwnerViewId == sheet.Id && extra.Symbol.Id == badge?.Id)
+                doc.Delete(extra.Id);
         int labels = 0;
         foreach (var (k, list) in candidates.OrderBy(pair => pair.Key))
         {
@@ -601,7 +676,7 @@ internal static class SiteDrawing
                 break;
             }
         }
-        surface.ApplicationDataId = System.Text.Json.JsonSerializer.Serialize(state with { Ink = ink.Ids.ToArray() });
+        surface.ApplicationDataId = System.Text.Json.JsonSerializer.Serialize(state with { Ink = ink.Ids.ToArray(), Badges = badges.ToArray() });
         return new(sheet, top, parcel, plan.Scale, iso.Scale, interval, labels, a.W, a.H, ib.W, ib.H, scaleError, []);
     }
 
