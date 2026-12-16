@@ -1,4 +1,4 @@
-using Autodesk.Revit.DB;
+﻿using Autodesk.Revit.DB;
 using SolidGround.Core.Exports;
 using SolidGround.Core.Provenance;
 using SolidGround.Core.Units;
@@ -26,7 +26,7 @@ internal static class SiteDrawing
 
 
     internal static string TemplatePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SolidGround", "Revit", "SolidGround Site Plan.rte");
+        "SolidGround", "Revit", "SolidGround Site Plan B.rte");
 
     private sealed record Layout(ViewPlan Plan, View3D Iso, ViewSheet Sheet,
         ElementId Regular, ElementId Bold, ElementId Title);
@@ -36,20 +36,105 @@ internal static class SiteDrawing
 
     private sealed class SheetInk(Document doc, ViewSheet sheet, ElementId regular)
     {
+        internal List<string> Ids { get; } = [];
+        internal FilledRegion Block(double x, double y, double width, double height, Color color)
+        {
+            var name = $"SG - Fill {color.Red}-{color.Green}-{color.Blue}";
+            var types = Collect<FilledRegionType>(doc).ToArray();
+            var type = types.FirstOrDefault(t => t.Name == name);
+            if (type == null)
+            {
+                type = (FilledRegionType)types.First().Duplicate(name);
+                type.ForegroundPatternId = Collect<FillPatternElement>(doc).First(f => f.GetFillPattern().IsSolidFill).Id;
+                type.ForegroundPatternColor = color;
+                type.BackgroundPatternId = ElementId.InvalidElementId;
+            }
+            var corners = new[] { Paper(x, y), Paper(x + width, y), Paper(x + width, y + height), Paper(x, y + height) };
+            var loop = new CurveLoop();
+            for (int i = 0; i < 4; i++) loop.Append(Line.CreateBound(corners[i], corners[(i + 1) % 4]));
+            var fill = FilledRegion.Create(doc, type.Id, sheet.Id, [loop]);
+
+            return fill;
+        }
         internal void Note(double x, double y, string value, ElementId? style = null, bool center = false)
         {
             using var options = new TextNoteOptions(style ?? regular) { VerticalAlignment = VerticalTextAlignment.Middle };
             if (center) options.HorizontalAlignment = HorizontalTextAlignment.Center;
-            TextNote.Create(doc, sheet.Id, Paper(x, y), value, options);
+            Ids.Add(TextNote.Create(doc, sheet.Id, Paper(x, y), value, options).UniqueId);
         }
         internal void Rule(double x, double y, double u, double v)
         {
             var line = Line.CreateBound(Paper(x, y), Paper(u, v));
-            doc.Create.NewDetailCurve(sheet, line);
+            Ids.Add((doc.IsFamilyDocument ? doc.FamilyCreate.NewDetailCurve(sheet, line) : doc.Create.NewDetailCurve(sheet, line)).UniqueId);
         }
     }
 
-    private static Layout CreateLayout(Document doc, Level level, string number)
+    internal const string TitleBlockName = "SolidGround - Terrain 17 x 11";
+    internal static void BuildTitleBlock(Application app, string path)
+    {
+        var template = Path.Combine(app.FamilyTemplatePath, "English-Imperial", "Titleblocks", "B - 17 x 11.rft");
+        var doc = app.NewFamilyDocument(template);
+        try
+        {
+            using var tx = new Transaction(doc, "Compose site title block");
+            tx.Start();
+            var sheet = Collect<ViewSheet>(doc).Single();
+            var baseText = Collect<TextNoteType>(doc).First();
+            ElementId Style(string name, double size, bool bold)
+            {
+                var style = baseText.Duplicate(name);
+                style.get_Parameter(BuiltInParameter.TEXT_FONT).Set("Arial");
+                style.get_Parameter(BuiltInParameter.TEXT_SIZE).Set(size / 12);
+                style.get_Parameter(BuiltInParameter.TEXT_STYLE_BOLD).Set(bold ? 1 : 0);
+                return style.Id;
+            }
+            var regular = Style("SG - Note", .09, false);
+            var bold = Style("SG - Heading", .115, true);
+            var title = Style("SG - Title", .20, true);
+            var white = Style("SG - White", .29, true);
+            doc.GetElement(white).get_Parameter(BuiltInParameter.LINE_COLOR).Set(250 + 253 * 256 + 248 * 65536);
+            doc.GetElement(white).get_Parameter(BuiltInParameter.TEXT_BACKGROUND).Set(1);
+            foreach (var style in new[] { regular, bold, title })
+                doc.GetElement(style).get_Parameter(BuiltInParameter.LINE_COLOR).Set(19 + 62 * 256 + 61 * 65536);
+            var ink = new SheetInk(doc, sheet, regular);
+            ink.Note(.65, 10.23, "Existing terrain", white);
+            var green = new Color(19, 62, 61);
+            ink.Block(.36, 9.82, 16.28, .82, green);
+            ink.Rule(.36, .36, 16.64, .36);
+            ink.Rule(.36, .36, .36, 9.82);
+            ink.Rule(16.64, .36, 16.64, 9.82);
+            ink.Rule(.36, 1.02, 16.64, 1.02);
+            ink.Rule(11.46, 1.02, 11.46, 9.82);
+            foreach (double y in new[] { 6.05, 4.93, 3.16, 2.12 }) ink.Rule(11.46, y, 16.64, y);
+            ink.Note(.64, 9.47, "01  /  ELEVATION PLAN", bold);
+            ink.Note(11.74, 9.47, "02  /  LANDFORM", bold);
+            ink.Note(15.95, 9.47, "NTS");
+            ink.Note(11.74, 5.77, "TRACT AREA", bold);
+            ink.Note(14.44, 5.77, "RELIEF", bold);
+            ink.Note(11.74, 2.85, "Orange    /    Property boundary", bold);
+            ink.Note(11.74, 2.46, "HI + LO    /    Modeled surface elevations");
+            ink.Note(11.74, 1.88, "MODEL    /    SOURCE SAMPLES", bold);
+            ink.Note(12.62, .69, "SITE FORM ONLY   /   NOT A SURVEY", bold);
+
+            var fm = doc.FamilyManager;
+            if (fm.CurrentType == null) fm.NewType("ANSI B");
+            for (int n = 1; n <= 8; n++)
+            {
+                var visible = fm.AddParameter($"SG Bands {n}", GroupTypeId.Graphics, SpecTypeId.Boolean.YesNo, true);
+                fm.Set(visible, n == 6 ? 1 : 0);
+                for (int i = 0; i < n; i++)
+                {
+                    var swatch = ink.Block(11.85 + i * 4.4 / n, 4.05, 4.4 / n, .28, ElevationBands.Shade(i, n));
+                    fm.AssociateElementParameterToFamilyParameter(swatch.get_Parameter(BuiltInParameter.IS_VISIBLE_PARAM), visible);
+                }
+            }
+            if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("Title block creation failed.");
+            doc.SaveAs(path, new SaveAsOptions { Compact = true });
+        }
+        finally { doc.Close(false); }
+    }
+
+    private static Layout CreateLayout(Document doc, Level level, string number, string? familyPath = null)
     {
         var major = new ElementId(BuiltInCategory.OST_ToposolidContours);
         var minor = new ElementId(BuiltInCategory.OST_ToposolidSecondaryContours);
@@ -78,7 +163,9 @@ internal static class SiteDrawing
         plan.SetCategoryOverrides(minor, Pen(142, 1));
         iso.SetCategoryOverrides(major, Pen(64, 2));
         iso.SetCategoryOverrides(minor, Pen(126, 1));
-        var sheet = ViewSheet.Create(doc, ElementId.InvalidElementId);
+        var path = familyPath ?? Path.Combine(Path.GetDirectoryName(TemplatePath)!, TitleBlockName + ".rfa");
+        if (!doc.LoadFamily(path, out var family)) throw new InvalidOperationException("Cannot load the SolidGround title block.");
+        var sheet = ViewSheet.Create(doc, family.GetFamilySymbolIds().Single());
         sheet.SheetNumber = number;
         sheet.Name = "Existing terrain";
         var baseText = (TextNoteType)doc.GetElement(doc.GetDefaultElementTypeId(ElementTypeGroup.TextNoteType));
@@ -93,30 +180,15 @@ internal static class SiteDrawing
         var regular = Style("SG - Note", .09, false);
         var bold = Style("SG - Heading", .115, true);
         var title = Style("SG - Title", .20, true);
-        var ink = new SheetInk(doc, sheet, regular);
-        ink.Rule(.36, .36, 16.64, .36);
-        ink.Rule(16.64, .36, 16.64, 10.64);
-        ink.Rule(16.64, 10.64, .36, 10.64);
-        ink.Rule(.36, 10.64, .36, .36);
-        ink.Rule(.36, 1.32, 16.64, 1.32);
-        ink.Rule(11.46, .36, 11.46, 10.64);
-        ink.Rule(11.46, 6.28, 16.64, 6.28);
-        ink.Rule(11.46, 3.92, 16.64, 3.92);
-        ink.Note(.61, 10.35, "01    /    TERRAIN PLAN", bold);
-        ink.Note(11.74, 10.35, "02    /    LANDFORM", bold);
-        ink.Note(11.74, 5.98, "SITE DATA", bold);
-        ink.Note(11.74, 3.60, "READING THE PLAN", bold);
-        ink.Note(11.74, 3.22, "Heavy outline     Mapped property line");
-        ink.Note(11.74, 2.62, "HI / LO               Retained spot heights");
-        ink.Note(11.74, 2.17, "Site form only. Verify critical heights on site.");
-        ink.Note(11.74, 1.85, "Not a survey or a grading plan.");
-        ink.Note(.62, .91, "EXISTING TERRAIN", title);
-        ink.Note(.62, .56, "SOLIDGROUND    /    SITE REVIEW");
-        ink.Note(5.0, .96, "SOURCE    /    LOCAL GRID", bold);
+        var white = Style("SG - White", .29, true);
+        doc.GetElement(white).get_Parameter(BuiltInParameter.LINE_COLOR).Set(250 + 253 * 256 + 248 * 65536);
+        doc.GetElement(white).get_Parameter(BuiltInParameter.TEXT_BACKGROUND).Set(1);
+        foreach (var style in new[] { regular, bold, title })
+            doc.GetElement(style).get_Parameter(BuiltInParameter.LINE_COLOR).Set(19 + 62 * 256 + 61 * 65536);
         return new(plan, iso, sheet, regular, bold, title);
     }
 
-    internal static void PrepareTemplate(Document doc)
+    internal static void PrepareTemplate(Document doc, string? familyPath = null)
     {
         using var tx = new Transaction(doc, "Set up SolidGround site standards");
         tx.Start();
@@ -124,7 +196,7 @@ internal static class SiteDrawing
         units.SetFormatOptions(SpecTypeId.Length, new FormatOptions(UnitTypeId.Feet) { Accuracy = .01 });
         doc.SetUnits(units);
         var level = Collect<Level>(doc).FirstOrDefault(l => Math.Abs(l.ProjectElevation) < 1e-8) ?? Level.Create(doc, 0);
-        var layout = CreateLayout(doc, level, "SG-01");
+        var layout = CreateLayout(doc, level, "SG-01", familyPath);
         layout.Plan.Scale = 240;
         layout.Iso.Scale = 480;
         layout.Plan.CreateViewTemplate().Name = "SG - Terrain plan";
@@ -149,8 +221,18 @@ internal static class SiteDrawing
         return new(plan, iso, sheet, Style("SG - Note"), Style("SG - Heading"), Style("SG - Title"));
     }
 
-    internal static Document NewDrawing(Application app, string? template) =>
-        template is null ? app.NewProjectDocument(UnitSystem.Imperial) : app.NewProjectDocument(template);
+    internal static Document NewDrawing(Application app, string? template)
+    {
+        if (template is not null) return app.NewProjectDocument(template);
+        var folder = Path.GetDirectoryName(TemplatePath)!;
+        var family = Path.Combine(folder, TitleBlockName + ".rfa");
+        if (!File.Exists(family))
+        {
+            Directory.CreateDirectory(folder);
+            BuildTitleBlock(app, family);
+        }
+        return app.NewProjectDocument(UnitSystem.Imperial);
+    }
 
     internal static IReadOnlyList<string> Share(Application app, TerrainExportPayload payload, TerrainIdentity identity,
         IList<CurveLoop> profiles, IList<CurveLoop> legal, IList<XYZ> points, int? threshold, string directory,
@@ -174,10 +256,18 @@ internal static class SiteDrawing
     {
         using var options = new PDFExportOptions
         {
-            PaperFormat = ExportPaperFormat.ANSI_B, PaperOrientation = PageOrientationType.Landscape,
-            PaperPlacement = PaperPlacementType.Center, ZoomType = ZoomType.Zoom, ZoomPercentage = 100,
-            ColorDepth = ColorDepthType.GrayScale, Combine = true, FileName = name,
-            HideCropBoundaries = true, HideScopeBoxes = true, HideReferencePlane = true, HideUnreferencedViewTags = true
+            PaperFormat = ExportPaperFormat.ANSI_B,
+            PaperOrientation = PageOrientationType.Landscape,
+            PaperPlacement = PaperPlacementType.Center,
+            ZoomType = ZoomType.Zoom,
+            ZoomPercentage = 100,
+            ColorDepth = ColorDepthType.Color,
+            Combine = true,
+            FileName = name,
+            HideCropBoundaries = true,
+            HideScopeBoxes = true,
+            HideReferencePlane = true,
+            HideUnreferencedViewTags = true
         };
         options.SetExportInBackground(false);
         if (!doc.Export(directory, [sheet.Id], options)) throw new InvalidOperationException("Revit could not export the site sheet.");
@@ -197,14 +287,14 @@ internal static class SiteDrawing
         var type = All<ToposolidType>().First();
         var frame = payload.Provenance.LocalFrame;
         var unit = frame.OutputUnit == LengthUnit.InternationalFoot ? LengthUnit.InternationalFoot : LengthConverter.DefaultOutputUnit;
-        string foot = unit == LengthUnit.UsSurveyFoot ? "U.S. survey ft" : "international ft";
+
         double ToFeet(double internalFeet) => LengthConverter.Convert(internalFeet, LengthUnit.InternationalFoot, unit);
         double ToInternal(double feet) => LengthConverter.Convert(feet, unit, LengthUnit.InternationalFoot);
         double datum = LengthConverter.Convert(frame.Origin.Elevation, frame.VerticalReference.Unit, unit);
         var lo = points.MinBy(p => p.Z)!;
         var hi = points.MaxBy(p => p.Z)!;
         double lower = datum + ToFeet(lo.Z), upper = datum + ToFeet(hi.Z);
-        double interval = new[] { .25, .5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 500 }.First(v => v * 32 >= upper - lower);
+        double interval = Interval(upper - lower);
         var contours = type.GetContourSetting();
         foreach (var item in contours.GetContourSettingItems().ToArray()) contours.RemoveItem(item);
         var major = new ElementId(BuiltInCategory.OST_ToposolidContours);
@@ -223,13 +313,70 @@ internal static class SiteDrawing
             ProvenanceEntityWriterV3.Attach(doc, top, payload, identity, coverage);
         else ProvenanceEntityWriterV2.Attach(doc, top, payload, identity, coverage);
 
+        var layout = useTemplate ? ReadLayout(doc) : CreateLayout(doc, level, number);
+        var (plan, iso, sheet, regular, bold, title) = layout;
+        sheet.SheetNumber = number;
+        var ink = new SheetInk(doc, sheet, regular);
+        var white = All<TextNoteType>().Single(t => t.Name == "SG - White").Id;
+        ink.Note(14.78, 10.23, number, white);
+        ink.Note(.65, .69, source.Length <= 98 ? source : "See embedded terrain provenance for source details.");
+        if (hasMissingData) ink.Note(3.5, 9.47, "PARTIAL COVERAGE    /    Missing elevations do not indicate flat ground.", bold);
+        plan.DisplayStyle = DisplayStyle.FlatColors;
+        var surface = DirectShape.CreateElement(doc, new ElementId(BuiltInCategory.OST_GenericModel));
+        surface.ApplicationId = SiteState.Key;
+        plan.SetElementOverrides(parcel.Id, new OverrideGraphicSettings().SetProjectionLineColor(new Color(204, 71, 30)).SetProjectionLineWeight(5));
+        if (parcel.CanBeHidden(iso)) iso.HideElements([parcel.Id]);
+        doc.Regenerate();
+        var planPort = Viewport.Create(doc, sheet.Id, plan.Id, Paper(5.94, 5.48));
+        var isoPort = Viewport.Create(doc, sheet.Id, iso.Id, Paper(13.98, 7.68));
+        doc.Regenerate();
+        foreach (var port in new[] { planPort, isoPort })
+            doc.GetElement(port.GetTypeId()).get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL)?.Set(0);
+        foreach (var view in All<View>().Where(v => !v.IsTemplate && (v is ViewPlan || v is View3D)).ToArray())
+        {
+            if (view.Id == plan.Id || view.Id == iso.Id)
+            {
+                view.HideElements([top.Id]);
+                view.SetElementOverrides(surface.Id, new OverrideGraphicSettings().SetProjectionLineWeight(1).SetProjectionLineColor(new Color(80, 108, 98)));
+            }
+            else if (surface.CanBeHidden(view)) view.HideElements([surface.Id]);
+        }
+        var state = new SiteState(top.UniqueId, parcel.UniqueId, sheet.UniqueId, planPort.UniqueId, isoPort.UniqueId,
+            datum, unit, frame.VerticalReference.Datum.ToString(), points.Count, []);
+        var result = Refresh(doc, top, parcel, sheet, surface, state);
+        StartingViewSettings.GetStartingViewSettings(doc).ViewId = sheet.Id;
+        if (tx.Commit() != TransactionStatus.Committed || failures.HasBlockingFailure)
+            throw new InvalidOperationException(string.Join(" / ", failures.Messages));
+        return result with { Warnings = failures.Messages.ToArray() };
+    }
+
+    internal static Result Refresh(Document doc, Toposolid top, PropertyLine parcel, ViewSheet sheet, DirectShape surface, SiteState state)
+    {
+        var planPort = (Viewport)doc.GetElement(state.PlanPort);
+        var isoPort = (Viewport)doc.GetElement(state.IsoPort);
+        var plan = (ViewPlan)doc.GetElement(planPort.ViewId);
+        var iso = (View3D)doc.GetElement(isoPort.ViewId);
+        ElementId Style(string name) => Collect<TextNoteType>(doc).Single(t => t.Name == "SG - " + name).Id;
+        var regular = Style("Note"); var bold = Style("Heading"); var title = Style("Title");
+        var old = state.Ink.Select(id => doc.GetElement(id)).Where(e => e is TextNote or DetailCurve)
+            .Where(e => e.OwnerViewId == sheet.Id).Select(e => e.Id).ToList();
+        if (old.Count > 0) doc.Delete(old);
+        var unit = state.Unit;
+        double ToFeet(double z) => LengthConverter.Convert(z, LengthUnit.InternationalFoot, unit);
+        double ToInternal(double z) => LengthConverter.Convert(z, unit, LengthUnit.InternationalFoot);
+        double Elevation(XYZ p) => state.Datum + ToFeet(p.Z);
+        var triangles = ElevationBands.Read(top);
+        var faces = triangles.Where(t => ElevationBands.IsTop(t.A, t.B, t.C)).ToArray();
+        var vertices = faces.SelectMany(t => new[] { t.A, t.B, t.C }).ToList();
+        var lo = vertices.MinBy(p => p.Z)!; var hi = vertices.MaxBy(p => p.Z)!;
+        double lower = Elevation(lo), upper = Elevation(hi);
+        double interval = Interval(upper - lower), step = interval * 5;
+        int first = (int)Math.Floor(lower / step), count = (int)Math.Floor(upper / step) - first + 1;
+        var candidates = ElevationBands.Draw(doc, surface, triangles, p => Elevation(p) / step, first, count);
         var box = top.get_BoundingBox(null);
         var pb = parcel.get_BoundingBox(null);
         double x0 = Math.Min(box.Min.X, pb.Min.X), x1 = Math.Max(box.Max.X, pb.Max.X);
         double y0 = Math.Min(box.Min.Y, pb.Min.Y), y1 = Math.Max(box.Max.Y, pb.Max.Y);
-        var layout = useTemplate ? ReadLayout(doc) : CreateLayout(doc, level, number);
-        var (plan, iso, sheet, regular, bold, title) = layout;
-        if (useTemplate) sheet.SheetNumber = number;
         BoundingBoxXYZ FitPlan(ViewPlan target)
         {
             using (var range = target.GetViewRange())
@@ -240,32 +387,25 @@ internal static class SiteDrawing
                 range.SetOffset(PlanViewPlane.ViewDepthPlane, box.Min.Z - 6);
                 target.SetViewRange(range);
             }
-            target.Scale = Fit(Math.Max((x1 - x0) * 12 / 9.45, (y1 - y0) * 12 / 7.55));
+            target.Scale = Fit(Math.Max((x1 - x0) * 12 / 9.45, (y1 - y0) * 12 / 7.0));
             double air = target.Scale * .23 / 12;
-            var bounds = new BoundingBoxXYZ { Min = new XYZ(x0 - air, y0 - air, box.Min.Z - 2),
-                Max = new XYZ(x1 + air, y1 + air, box.Max.Z + 2) };
+            var bounds = new BoundingBoxXYZ
+            {
+                Min = new XYZ(x0 - air, y0 - air, box.Min.Z - 2),
+                Max = new XYZ(x1 + air, y1 + air, box.Max.Z + 2)
+            };
             target.CropBoxActive = true;
             target.CropBox = bounds;
             target.CropBoxVisible = false;
             return bounds;
         }
         var bounds = FitPlan(plan);
+        foreach (var extra in Collect<ViewPlan>(doc).Where(v => v.Name is "Site - Site plan" or "Site - Aerial context").ToArray())
+            FitPlan(extra);
         double margin = x0 - bounds.Min.X;
-        if (useTemplate)
-            foreach (var extra in All<ViewPlan>().Where(v => v.Name is "Site - Site plan" or "Site - Aerial context"))
-                FitPlan(extra);
         iso.SetSectionBox(bounds);
         iso.IsSectionBoxActive = true;
         iso.Scale = Fit(12 * ((x1 - x0 + y1 - y0) * .72 + margin * 3) / 3.65);
-        plan.SetElementOverrides(parcel.Id, new OverrideGraphicSettings()
-            .SetProjectionLineColor(new Color(0, 0, 0)).SetProjectionLineWeight(4));
-        if (parcel.CanBeHidden(iso)) iso.HideElements([parcel.Id]);
-
-        var planPort = Viewport.Create(doc, sheet.Id, plan.Id, Paper(5.94, 5.83));
-        var isoPort = Viewport.Create(doc, sheet.Id, iso.Id, Paper(13.98, 8.26));
-        // This document was created solely for the sheet. No external template is edited.
-        foreach (var port in new[] { planPort, isoPort })
-            doc.GetElement(port.GetTypeId()).get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL)?.Set(0);
         doc.Regenerate();
         static (double W, double H) Extent(Viewport p)
         {
@@ -274,10 +414,10 @@ internal static class SiteDrawing
             return (span.X * 12, span.Y * 12);
         }
         var ib = Extent(isoPort);
-        iso.Scale = Fit(iso.Scale * Math.Max(ib.W / 4.55, ib.H / 3.32));
+        iso.Scale = (int)Math.Ceiling(iso.Scale * Math.Max(ib.W / 4.75, ib.H / 3.07));
         doc.Regenerate();
-        planPort.SetBoxCenter(Paper(5.94, 5.83));
-        isoPort.SetBoxCenter(Paper(13.98, 8.26));
+        planPort.SetBoxCenter(Paper(5.94, 5.48));
+        isoPort.SetBoxCenter(Paper(13.98, 7.68));
         doc.Regenerate();
         var a = Extent(planPort);
         ib = Extent(isoPort);
@@ -286,31 +426,41 @@ internal static class SiteDrawing
         XYZ Map(XYZ p) => page.OfPoint(model.OfPoint(p));
         double scaleError = Math.Abs(Map(lo).DistanceTo(Map(lo + new XYZ(Feet(10), 0, 0))) * plan.Scale - Feet(10));
         var ink = new SheetInk(doc, sheet, regular);
-        if (hasMissingData)
-            ink.Note(3.5, 10.35, "PARTIAL COVERAGE    /    Missing elevations do not indicate flat ground.", bold);
-        ink.Note(11.74, 5.6, $"Mapped area       {parcel.Area * Math.Pow(ToFeet(1), 2):N1} sq ft");
-        ink.Note(11.74, 5.29, $"Retained range    {lower:F2} to {upper:F2} ft");
-        ink.Note(11.74, 4.98, $"Vertical datum     {frame.VerticalReference.Datum}");
-        ink.Note(11.74, 4.67, $"Contour step       {interval:0.##} ft    /    index {5 * interval:0.##} ft");
-        ink.Note(11.74, 4.36, $"Terrain points     {points.Count:N0} retained");
-        ink.Note(11.74, 2.92, $"Fine lines           Contours in {foot}");
-        ink.Note(5.0, .61, source.Length <= 62 ? source : "See embedded terrain provenance for source details.");
-        ink.Note(11.74, .94, "PLAN SCALE", bold);
-        ink.Note(11.74, .59, $"1 in = {plan.Scale / 12} ft    /    17 x 11 in");
-        ink.Note(14.94, .81, number, title);
-        ink.Note(10.85, 10.32, "N", bold, true);
-        ink.Rule(10.85, 10.14, 10.85, 9.72);
-        ink.Rule(10.85, 10.14, 10.76, 9.91);
-        ink.Rule(10.85, 10.14, 10.94, 9.91);
-        ink.Note(10.85, 9.57, "GRID", regular, true);
+        ink.Note(11.74, 5.37, $"{parcel.Area * Math.Pow(ToFeet(1), 2):N0} sq ft", title);
+        ink.Note(14.44, 5.37, $"{upper - lower:N2} ft", title);
+        ink.Note(11.74, 4.62, unit == LengthUnit.UsSurveyFoot ? "ELEVATION   /   U.S. SURVEY FT" : "ELEVATION   /   INTERNATIONAL FT", bold);
+        ink.Note(15.48, 4.62, state.Vertical);
+        var block = Collect<FamilyInstance>(doc).Single(f => f.OwnerViewId == sheet.Id && f.Symbol.FamilyName == TitleBlockName);
+        for (int n = 1; n <= 8; n++) block.LookupParameter($"SG Bands {n}").Set(count == n ? 1 : 0);
+        for (int i = 0; i <= count; i++)
+        {
+            if (count > 5 && Math.Max(Math.Abs(first * step), Math.Abs((first + count) * step)) >= 1000 && i % 2 != 0 && i != count) continue;
+            ink.Note(11.85 + i * 4.4 / count, 3.84, $"{(first + i) * step:0.##}", regular, true);
+        }
+        ink.Note(11.74, 3.46, $"{interval:0.##} ft contours    /    {step:0.##} ft color breaks", bold);
+        ink.Note(11.74, 1.47, $"{state.Retained:N0} retained at creation    /    {lower:F2} to {upper:F2} ft");
+        ink.Note(3.42, 1.58, $"1 in = {plan.Scale / 12} ft    /    17 x 11 in", bold);
+        ink.Note(10.85, 9.48, "N", bold, true);
+        ink.Rule(10.85, 9.30, 10.85, 8.97);
+        ink.Rule(10.85, 9.30, 10.76, 9.06);
+        ink.Rule(10.85, 9.30, 10.94, 9.06);
+        ink.Note(10.85, 8.81, "GRID", regular, true);
         double bar = new[] { 1d, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000 }.Last(v => ToInternal(v) * 12 / plan.Scale < 2.3);
         double length = ToInternal(bar) * 12 / plan.Scale;
         ink.Rule(.77, 1.81, .77 + length, 1.81);
         foreach (double x in new[] { .77, .77 + length / 2, .77 + length }) ink.Rule(x, 1.76, x, 1.89);
         ink.Note(.77, 1.59, "0", regular, true);
         ink.Note(.77 + length, 1.59, $"{bar} ft", regular, true);
-        var edges = legal.Concat(profiles).SelectMany(loop => loop.Cast<Curve>()).Select(c =>
-            (A: Map(c.GetEndPoint(0)), B: Map(c.GetEndPoint(1)))).ToArray();
+        var edgeCounts = new Dictionary<(XYZ, XYZ), int>(new EdgeComparer());
+        foreach (var (a1, b1, c1) in faces)
+            foreach (var edge in new[] { (a1, b1), (b1, c1), (c1, a1) })
+                edgeCounts[edge] = edgeCounts.GetValueOrDefault(edge) + 1;
+        var edges = edgeCounts.Where(e => e.Value == 1).Select(e => (Map(e.Key.Item1), Map(e.Key.Item2))).ToList();
+
+        var sketch = (Sketch)doc.GetElement(parcel.SketchId);
+        foreach (CurveArray ring in sketch.Profile)
+            foreach (Curve curve in ring)
+                edges.Add((Map(curve.GetEndPoint(0)), Map(curve.GetEndPoint(1))));
         bool Clear(double x, double y, double halfWidth)
         {
             foreach (var (u, v) in edges)
@@ -335,8 +485,8 @@ internal static class SiteDrawing
                             from sign in new[] { x < 5.94 ? -1 : 1, x < 5.94 ? 1 : -1 }
                             let tx = x + sign * run
                             let ty = y + direction * rise
-                            where tx is > 1.04 and < 10.77 && ty is > 2.05 and < 9.98
-                            where !(tx > 10.05 && ty > 9.35)
+                            where tx is > 1.04 and < 10.77 && ty is > 2.05 and < 9.15
+                            where !(tx > 10.05 && ty > 8.55)
                             where occupied.All(o => Math.Abs(o.X - tx) > 1.18 || Math.Abs(o.Y - ty) > .36)
                             where Clear(tx, ty, .55)
                             orderby rise + run + (direction == side ? 0 : .4)
@@ -353,27 +503,6 @@ internal static class SiteDrawing
         Spot(hi, $"HI  {upper:F2}", side);
         if (hi.DistanceTo(lo) > 1e-8) Spot(lo, $"LO  {lower:F2}", -side);
         int labels = 0;
-        var candidates = new Dictionary<int, List<XYZ>>();
-        foreach (var face in NativeSurfaceReport.ReadFacets(top, frame))
-        {
-            var p = face.A; var q = face.B; var r = face.C;
-            if ((q.X - p.X) * (r.Y - p.Y) <= (q.Y - p.Y) * (r.X - p.X)) continue;
-            var ends = new[] { p, q, r }.OrderBy(v => v.Elevation).ToArray();
-            var start = frame.ToLocal(ends[0]);
-            var finish = frame.ToLocal(ends[2]);
-            var outputUnit = RevitUnitConversion.ToForgeTypeId(frame.OutputUnit);
-            XYZ Point(SolidGround.Core.Geometry.LocalCoordinate value) => new(UnitUtils.ConvertToInternalUnits(value.X, outputUnit),
-                UnitUtils.ConvertToInternalUnits(value.Y, outputUnit), UnitUtils.ConvertToInternalUnits(value.Elevation, outputUnit));
-            var u = Point(start); var v = Point(finish);
-            double z0 = datum + ToFeet(u.Z), z1 = datum + ToFeet(v.Z);
-            for (int k = (int)Math.Floor(z0 / (5 * interval)) + 1; k * 5 * interval < z1; k++)
-            {
-                double z = k * 5 * interval;
-                if (z <= lower || z >= upper) continue;
-                if (!candidates.TryGetValue(k, out var list)) candidates[k] = list = [];
-                list.Add(u + (v - u) * ((z - z0) / (z1 - z0)));
-            }
-        }
         foreach (var (k, list) in candidates.OrderBy(pair => pair.Key))
         {
             var middle = list[list.Count / 2];
@@ -388,11 +517,19 @@ internal static class SiteDrawing
                 break;
             }
         }
-        StartingViewSettings.GetStartingViewSettings(doc).ViewId = sheet.Id;
-        if (tx.Commit() != TransactionStatus.Committed || failures.HasBlockingFailure)
-            throw new InvalidOperationException(string.Join(" / ", failures.Messages));
-        return new(sheet, top, parcel, plan.Scale, iso.Scale, interval, labels, a.W, a.H, ib.W, ib.H, scaleError, failures.Messages.ToArray());
+        surface.ApplicationDataId = System.Text.Json.JsonSerializer.Serialize(state with { Ink = ink.Ids.ToArray() });
+        return new(sheet, top, parcel, plan.Scale, iso.Scale, interval, labels, a.W, a.H, ib.W, ib.H, scaleError, []);
     }
+
+    private sealed class EdgeComparer : IEqualityComparer<(XYZ, XYZ)>
+    {
+        static (double, double, double) Key(XYZ p) => (p.X, p.Y, p.Z);
+        public bool Equals((XYZ, XYZ) a, (XYZ, XYZ) b) =>
+            Key(a.Item1) == Key(b.Item1) && Key(a.Item2) == Key(b.Item2) ||
+            Key(a.Item1) == Key(b.Item2) && Key(a.Item2) == Key(b.Item1);
+        public int GetHashCode((XYZ, XYZ) e) => Key(e.Item1).GetHashCode() ^ Key(e.Item2).GetHashCode();
+    }
+    private static double Interval(double range) => new[] { .25, .5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 500 }.First(v => v * 32 >= range);
 
     internal static void Verify(Toposolid top, PropertyLine property, IList<XYZ> points, int? threshold)
     {

@@ -11,7 +11,8 @@ field verification. It is unsuitable for surveying or foundation grading.
 
 The command creates a new project using the optional site template below.
 Without that file it builds the same sheet in a blank imperial project.
-It never copies the active project, loads a family, purges existing content
+It loads one SolidGround title block in the blank workflow. It never
+copies the active project, purges existing content
 or writes shared coordinates to the drawing. Only the new document is
 closed. A failure during this optional action leaves the original committed
 terrain in place. Treat partial output as incomplete.
@@ -26,42 +27,49 @@ to the same display unit before adding them. The sheet uses U.S. survey feet
 explicit international-foot export. Convert the area by the squared length
 factor. The plan scale gives ground feet per printed inch, and the scale bar
 uses the selected foot definition. Set contours at absolute intervals in
-feet converted back to the model's local internal units. Every fifth one has
-a stronger pen. A nearly flat site can have no contour crossings. If the
+feet converted back to the model's local internal units. Every fifth interval defines a color break on the sheet. A nearly flat site can have no contour crossings. If the
 parcel or terrain extent has a NODATA warning, the sheet also carries a
 partial coverage notice. Blank space alone cannot distinguish a missing
 elevation from a surface that never crosses a contour.
 
-The plan and isometric are native views on a sheet with a detail-line border,
-three text types and no title block family. The blank project's default
+The plan and isometric are native views on a sheet with an ANSI B
+title block family and four project text types. The blank project's default
 system content remains. Scale comes from the model bounds and measured
-viewport extents. The plan-to-paper transform locates the retained high and
-low samples and selected major contours on the upper terrain facets. Labels
+viewport extents. The plan-to-paper transform locates the modeled high and
+low vertices and selected major contours on the upper terrain facets. Labels
 avoid the outer and inner boundaries. Notes, leaders and scale graphics are
-editable sheet annotations. Regenerate the drawing after changing terrain,
-view positions or scale. They do not track edits automatically.
+editable sheet annotations. In the generated RVT, edit the toposolid in
+Site - Site plan. The installed updater refits the two presentation views,
+rebuilds colors, selects the matching family legend, and refreshes area,
+relief, range, contour labels, spots and scale graphics on terrain or
+parcel geometry changes. Generated annotations are replaced on refresh.
+Keep manual annotations separate. The retained count describes creation.
+Manual viewport or scale changes do not trigger a refresh. Changes made
+without the updater may leave the display stale. The original project,
+previously generated files and PDFs have no live link to this RVT.
 
 ## Optional imperial template
 
 In Revit 2027 choose New Project, browse to
-`%LocalAppData%\SolidGround\Revit\SolidGround Site Plan.rte` and choose
+`%LocalAppData%\SolidGround\Revit\SolidGround Site Plan B.rte` and choose
 Project. The same path enables the template for **Create site drawing** in
 template-aware builds. Move the file elsewhere to use the blank workflow.
 This does not change Revit's default project template. The add-in always
 composes the export in a separate document.
 
-The empty template starts with decimal feet, three text styles, two reusable
-view templates, a detail-line title block and four views. The aerial context
+The empty template starts with decimal feet, four text styles, two reusable
+view templates, a SolidGround title block and four views. The aerial context
 view hides the terrain and contains no imagery. Use only sourced imagery.
 Keep sheet SG-01, the Site - Existing terrain and Site - Landform view names,
-and the SG - Note, SG - Heading and SG - Title type names. Leave the viewports
+and the SG - Note, SG - Heading, SG - White and SG - Title type names. Leave the viewports
 unplaced. SolidGround fits the views and places both viewports once terrain
 exists. Manual projects require manual placement and annotation. Revit
 project length display and the declared foot definition on the exported
 sheet are separate.
 
 To reproduce the empty file in a disposable Revit session, create an imperial
-document with `NewProjectDocument(UnitSystem.Imperial)`, run
+document with `NewProjectDocument(UnitSystem.Imperial)`, create the companion
+`SolidGround - Terrain 17 x 11.rfa` with `SiteDrawing.BuildTitleBlock`, run
 `SiteDrawing.PrepareTemplate`, save with compact SaveAs to a new .rte path
 and close the document. No project or site data is used. The local file is
 kept outside source control.
@@ -73,7 +81,7 @@ Additional members checked there include `Document.GetUnits/SetUnits`,
 `SpecTypeId.Length`, `UnitTypeId.Feet`, `View.CreateViewTemplate`,
 `View.Duplicate(ViewDuplicateOption.Duplicate)` and `Document.SaveAs(string, SaveAsOptions)`.
 
-In the six local comparisons, Revit created a project from the template
+In the six original comparisons before the family change, Revit created a project from the template
 for each case and reopened all twelve saved models. The baseline used the
 previous exporter. Reopened terrain vertices, sketch edges, property edges
 and warning IDs matched between each pair. Both versions had seven families
@@ -102,7 +110,7 @@ still apply.
 | Views | `ViewPlan.Create`, `GetViewRange`, `PlanViewRange.SetOffset`, `SetViewRange`, `View3D.CreateIsometric`, `SetSectionBox`, `IsSectionBoxActive`, `View.ViewTemplateId`, `CropBox`, `CropBoxActive`, `CropBoxVisible`, `DisplayStyle`, `Scale`, `CanCategoryBeHidden`, `SetCategoryHidden`, `SetCategoryOverrides`, `SetElementOverrides`, `Element.CanBeHidden`, `View.HideElements`, `OverrideGraphicSettings.SetProjectionLineWeight` and `SetProjectionLineColor` |
 | Paper | `ViewSheet.Create` with `ElementId.InvalidElementId`, `SheetNumber`, `GetAllViewports`, `Viewport.Create`, `GetBoxOutline`, `SetBoxCenter`, `GetProjectionToSheetTransform`, `View.GetModelToProjectionTransforms`, `TransformWithBoundary.GetModelToProjectionTransform`, `Transform.OfPoint`, `StartingViewSettings.GetStartingViewSettings` and `ViewId` |
 | Annotation | `Document.GetDefaultElementTypeId`, `ElementType.Duplicate`, `TextNote.Create`, `TextNoteOptions.HorizontalAlignment` and `VerticalAlignment`, `BuiltInParameter.TEXT_FONT`, `TEXT_SIZE`, `TEXT_STYLE_BOLD`, `VIEWPORT_ATTR_SHOW_LABEL`, `Line.CreateBound`, `ItemFactoryBase.NewDetailCurve` |
-| PDF | `Document.Export(String, IList<ElementId>, PDFExportOptions)`, `PDFExportOptions.SetExportInBackground(false)`, `Combine`, `FileName`, `PaperFormat` (ANSI B), `PaperOrientation` (landscape), `PaperPlacement` (center), `ZoomType`, `ZoomPercentage` (100), `ColorDepth` (grayscale), `HideCropBoundaries`, `HideScopeBoxes`, `HideReferencePlane`, `HideUnreferencedViewTags` |
+| PDF | `Document.Export(String, IList<ElementId>, PDFExportOptions)`, `PDFExportOptions.SetExportInBackground(false)`, `Combine`, `FileName`, `PaperFormat` (ANSI B), `PaperOrientation` (landscape), `PaperPlacement` (center), `ZoomType`, `ZoomPercentage` (100), `ColorDepth` (color), `HideCropBoundaries`, `HideScopeBoxes`, `HideReferencePlane`, `HideUnreferencedViewTags` |
 
 ## Local drawing evidence
 
@@ -386,3 +394,51 @@ The updater was active only in the experiment. Saved models cannot
 refresh themselves. Sheet notes, spot labels and view framing were
 outside this edit test. A production choice still needs a refresh
 strategy for those items and for edits made without the add-in.
+
+## Integrated title block and elevation display
+
+The original mixed-material and paint studies above are historical.
+The generated family uses the installed English-Imperial ANSI B template.
+Its header, rules, fixed headings and color swatches are family elements.
+Instance visibility parameters select one of one through eight swatches.
+With at most 32 minor intervals and five per band, an unaligned range
+can intersect at most eight bands. The sheet number, numeric labels and
+leaders are project annotations. The plan and shaded view use one derived
+Generic Model DirectShape. Exclude it from takeoffs. It is hidden in the
+other existing plan and 3D views. New views can show both surfaces.
+The original editable toposolid retains the source provenance.
+Near-vertical skirt triangles can have tiny positive projected area.
+A normalized upward component over 0.00001 separates the surface from
+that skirt for clipping and spot heights.
+
+Additional references checked in the installed Revit 2027.4 SDK
+(RevitAPI.xml and RevitAPIUI.xml) include
+`Application.FamilyTemplatePath`, `NewFamilyDocument`, `Document.FamilyCreate`,
+`ItemFactoryBase.NewDetailCurve`, `FilledRegion.Create` for a 2D family,
+`FillPatternElement.GetFillPattern`, `FillPattern.IsSolidFill`,
+`FilledRegionType.ForegroundPatternId/ForegroundPatternColor/BackgroundPatternId`,
+`Document.FamilyManager`, `FamilyManager.CurrentType/NewType/AddParameter/Set`,
+`AssociateElementParameterToFamilyParameter`, `GroupTypeId.Graphics`,
+`SpecTypeId.Boolean.YesNo`, `IS_VISIBLE_PARAM`, `TEXT_BACKGROUND`, `LINE_COLOR`,
+`Document.LoadFamily`, `Family.GetFamilySymbolIds`, `ViewSheet.Create`,
+`FamilyInstance.Symbol`, `ElementType.FamilyName`, `Element.LookupParameter`,
+`DirectShape.ApplicationId/ApplicationDataId`, `Element.UniqueId/OwnerViewId`,
+`Document.GetElement(string)/Delete`, `Viewport.ViewId`, `Sketch.Profile`,
+`PropertyLine.SketchId`, `XYZ.Normalize`, `UIControlledApplication.ActiveAddInId`,
+`UpdaterRegistry.RegisterUpdater/AddTrigger/UnregisterUpdater`,
+`UpdaterData.GetDocument/GetModifiedElementIds`, `ElementMulticlassFilter`
+and `Element.GetChangeTypeGeometry`. The updater runs in the geometry
+transaction. The display stores its source and generated annotation IDs.
+
+Revit 2027.4 local verification used the installed signed updater and
+six disposable drawings created by an isolated diagnostic command.
+The command registered no updater of its own. Both views printed in
+color and all six 1,360 by 880 PDF renders matched before and after
+save/reopen. Each five-foot move changed both spot labels by five
+feet at displayed precision. An interior point edit and separate
+horizontal moves of the terrain and parcel committed in every model.
+Four models had no warnings. Two retained two existing sketch warnings
+each. The diagnostic exercised sheet composition and edits, not a
+ribbon click, acquisition or an existing client project. The local
+family and template are education-license outputs for noncommercial
+review and remain outside the repository.

@@ -1,6 +1,8 @@
-using System.Windows.Media.Imaging;
+﻿using System.Windows.Media.Imaging;
 using Autodesk.Revit.ApplicationServices;
 using Autodesk.Revit.UI;
+using Autodesk.Revit.DB;
+using SolidGround.Revit.Elements;
 using SolidGround.Revit.Commands;
 using SolidGround.Revit.Diagnostics;
 using SolidGround.Revit.Settings;
@@ -57,6 +59,11 @@ public sealed class SolidGroundApplication : IExternalApplication
             AddInLog.Info(BuildIdentity.Current.ToLogLine());
             LogAddinsLocations(application);
             CreateRibbon(application);
+            var updater = new SiteUpdater(application.ActiveAddInId);
+            UpdaterRegistry.RegisterUpdater(updater, true);
+            UpdaterRegistry.AddTrigger(updater.GetUpdaterId(),
+                new ElementMulticlassFilter(new List<Type> { typeof(Toposolid), typeof(PropertyLine) }),
+                Element.GetChangeTypeGeometry());
 
             return Result.Succeeded;
         }
@@ -69,6 +76,7 @@ public sealed class SolidGroundApplication : IExternalApplication
 
     public Result OnShutdown(UIControlledApplication application)
     {
+        UpdaterRegistry.UnregisterUpdater(new SiteUpdater(application.ActiveAddInId).GetUpdaterId());
         SessionApiKeyOverrides.ClearAll();
         AddInLog.Shutdown();
         return Result.Succeeded;
