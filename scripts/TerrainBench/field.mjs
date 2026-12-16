@@ -1,6 +1,8 @@
 ﻿// Rebuild the local review from completed evidence only. Run from the repository root.
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
+import path from 'node:path';
+import {sheetIssues} from './nativeProof.mjs';
 const dir='artifacts/field/', site=dir+'site/', out=dir+'results/';
 const read=p=>fs.existsSync(p)?JSON.parse(fs.readFileSync(p)):null;
 const write=(path,text)=>{fs.writeFileSync(path+'.tmp',text);fs.renameSync(path+'.tmp',path)};
@@ -10,6 +12,25 @@ const rows=[];
 const address=read(dir+'address-summary.json');
 const bindings=read(out+'bindings.json');
 const hash=path=>createHash('sha256').update(fs.readFileSync(path)).digest('hex');
+function nativeSheets(code){
+ const result=read(dir+'native/'+code+'.json');
+ if(!result||typeof result!=='object')return null;
+ const asset=value=>{
+   if(typeof value!=='string'||!value.trim())return null;
+   const relative=value.replaceAll('\\','/');
+   const absolute=path.resolve(dir,relative);
+   if(path.isAbsolute(relative)||relative.split('/').includes('..')||
+      (absolute!==path.resolve(dir)&&!absolute.startsWith(path.resolve(dir)+path.sep))||
+      !fs.existsSync(absolute)||!fs.statSync(absolute).isFile())return null;
+   return relative;
+ };
+ return Object.fromEntries(['reduced','standard'].map(key=>{
+   const entry=result[key];
+   if(!entry||typeof entry!=='object')return [key,null];
+   const pdf=asset(entry.pdf),png=asset(entry.png);
+   return [key,pdf&&png?{...entry,pdf,png,rvt:asset(entry.rvt)}:null];
+ }));
+}
 fs.mkdirSync(dir+'data',{recursive:true});
 function sample(a,x,y,w,h){
  const i=Math.floor(x),j=Math.floor(y);
@@ -43,6 +64,7 @@ function context(c) {
 for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
  const raw=fs.readFileSync(dir+'input/'+file),input=JSON.parse(raw),s=read(site+file);
  const {code,source,map,outline,...row}=s;
+ row.sheets=nativeSheets(code);
  if(address?.match===code)row.address=address;
  row.code=code;row.state=input.state;row.w=input.w;row.h=input.h;
  row.outline=outline||input.ring.map(([x,y])=>[x-input.x,input.h-(y-input.y)]);
@@ -86,6 +108,23 @@ for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
    if(key==='native')native=residuals;
    else standardNative=residuals;
    const stats=row[key]={measured,gaps,unsupported,max,worst,rms:measured?Math.sqrt(squares/measured):null,areaDelta:r.area-s.area};
+   const sheet=row.sheets?.[key==='native'?'reduced':'standard'];
+   if(sheet){
+     const base=dir+sheet.pdf.slice(0,-4);
+     const audit=read(base+'.audit'),print=read(base+'.json'),bar=read(base+'.bar');
+     if(audit&&print&&bar){
+       const origin=read(site+code+'.profile').Z;
+       const csv=site+code+(key==='native'?'':'.standard')+'.points.csv';
+       const elevations=fs.readFileSync(csv,'utf8').trim().split(/\r?\n/).map(line=>Number(line.split(',')[2])+origin);
+       const result=sheetIssues({code,audit,print,bar,reference:stats,area:s.area,elevations,missing:s.missing});
+       sheet.barError=result.barError;
+       sheet.issues=[...new Set([...(sheet.issues||[]),...result.issues])];
+       sheet.passed=sheet.passed&&sheet.issues.length===0;
+     }else{
+       sheet.passed=false;
+       sheet.issues=['Print verification incomplete'];
+     }
+   }
    const check=read(out+id+'.comparison');
    if(check){
      if(check.Measured!==measured||check.Gaps!==gaps||check.OutsideSupport!==unsupported)

@@ -1078,7 +1078,12 @@ public sealed class CreateToposolidCommand : IExternalCommand
         {
             summary += Environment.NewLine + $"Revit reported {failureLog.Messages.Count} warning(s). First: {failureLog.Messages[0]} See the log for details.";
         }
-        return ReportSuccess(context, draft!, toposolid!, projection, outcome.Payload.Provenance.Source.Attribution, summary);
+        Func<string, IReadOnlyList<string>>? draw = propertyLineProfiles is null ? null : directory =>
+            SiteDrawing.Share(document.Application, outcome.Payload, terrainIdentity, profiles, propertyLineProfiles,
+                points, context.NativeToposolidMaxPointThreshold, directory,
+                outcome.TerrainExtentPlan!.Warnings.Any(w => w.Kind is TerrainExtentWarningKind.LegalParcelContainsNoData
+                    or TerrainExtentWarningKind.TerrainExtentContainsNoData));
+        return ReportSuccess(context, draft!, toposolid!, projection, outcome.Payload.Provenance.Source.Attribution, summary, draw);
     }
 
     private static PlacementRecordDraft BuildPlacementDraft(
@@ -1219,7 +1224,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
     /// derive a Cancelled/Failed result for a run that actually succeeded (error catalogue row 22's
     /// principle, generalized to every post-commit step, not only the placement-record write).
     /// </summary>
-    private static Result ReportSuccess(DocumentContext context, PlacementRecordDraft draft, Toposolid toposolid, ProjectionCharacteristicsMeasurement? projection, string? sourceAttribution, string? fidelitySummary)
+    private static Result ReportSuccess(DocumentContext context, PlacementRecordDraft draft, Toposolid toposolid, ProjectionCharacteristicsMeasurement? projection, string? sourceAttribution, string? fidelitySummary, Func<string, IReadOnlyList<string>>? draw)
     {
         long elementId = toposolid.Id.Value;
 
@@ -1301,7 +1306,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
                 "SolidGround is a site-form tool, not a survey instrument. " + draft.SharedCoordinatesStatement);
 
             AddInLog.Info("Showing success dialog.");
-            CreationCompletionPresenter.Show(context.Document, toposolid.Id, body, context.Settings.Request.Output.Directory);
+            CreationCompletionPresenter.Show(context.Document, toposolid.Id, body, context.Settings.Request.Output.Directory, draw);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {

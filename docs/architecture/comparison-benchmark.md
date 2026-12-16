@@ -251,7 +251,12 @@ Revit or requests data from outside services.
 
 ### Drawing comparison
 
-The dashboard pairs each original Revit plan with a downloadable SVG review sheet.
+The dashboard first pairs the original Revit plan with the [native site sheet](native-site-drawings.md)
+at either point budget. Drafting feedback is stored separately for each native budget. The
+original SVG feedback remains in browser storage under the previous keys. Use the CSV export
+with each native budget selected to retain both assessments.
+
+The supplementary drawing is a downloadable SVG review sheet.
 The initial 1,600-point comparison keeps the point set fixed. Switching the new sheet to
 15,000 also changes the model being sampled. The original plan stays at 1,600. No native
 Revit views or project settings are changed. The sheet is a reconstruction from the recorded

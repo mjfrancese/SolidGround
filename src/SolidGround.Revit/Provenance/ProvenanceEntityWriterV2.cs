@@ -152,9 +152,11 @@ internal static class ProvenanceEntityWriterV2
             throw new ProvenanceAttachmentException("SolidGround cannot fingerprint an enabled-to-verify toposolid whose slab shape editor is disabled.");
         }
         List<Coordinate3D> vertices = [];
-        for (int index = 0; index < editor.SlabShapeVertices.Size; index++)
+        // Each property access materializes the complete native vertex collection.
+        var nativeVertices = editor.SlabShapeVertices;
+        for (int index = 0; index < nativeVertices.Size; index++)
         {
-            XYZ point = editor.SlabShapeVertices.get_Item(index).Position;
+            XYZ point = nativeVertices.get_Item(index).Position;
             vertices.Add(new Coordinate3D(point.X, point.Y, point.Z));
         }
         Element? sketchElement = toposolid.Document.GetElement(toposolid.SketchId);
