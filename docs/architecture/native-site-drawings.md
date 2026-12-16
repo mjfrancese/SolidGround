@@ -346,3 +346,43 @@ Signed diagnostic Revit assembly SHA-256 values for the imperial batch
 and the close-point rerun, respectively, were
 `359EFD3B1D73F52802155722AA3BB4386E69BAF503028AD9CC18F72F3D29ACE2`
 and `3B9671A83092ECE04966415D1F71C7051EFCA03880CA38B5DB7062F73CE53A34`.
+
+## Editable elevation color study (2026-12-16)
+
+Disposable Revit 2027.4 models only. No shipped behavior changed.
+The installed 2027 SDK RevitAPI.xml entries for Document.Paint,
+IsPainted, GetPaintedMaterial, Face.Triangulate, Material.Create and
+Material.Color establish the face-paint path. On two models, all 3,516
+and 30,538 top faces retained their paint after reopening. Assigning color
+at each face center misplaces part of every face spanning a band break
+(485 and 1,339 faces respectively). Paint alone also kept the old colors
+after moving the terrain.
+
+For the second path, intersect each upward triangle with horizontal
+elevation planes, keeping the original units and vertical origin. Build
+separate meshes per material within one DirectShape, including neutral
+sides and contour curves. A single mixed-material mesh printed in one
+color despite a successful build. The two sheet views hide the source
+toposolid. It remains editable in other views. The display object adds
+0.39 to 2.03 MB to the six compact models and needs visibility management
+outside the sheet. It is derived geometry and must never enter terrain
+quantities or serve as the source surface.
+
+The installed RevitAPI.xml entries for TessellatedShapeBuilder,
+TessellatedFace, DirectShape.CreateElement and SetShape, View.HideElements,
+View.DisplayStyle and PDFExportOptions.ColorDepth cover this display path.
+In build 27.4.0.31 all six color PDF renders matched their respective
+pre-save renders byte for byte at 1,360 by 880 pixels. Projected area
+before and after clipping agreed within 0.000001 square foot. This
+checks the clipping calculation, not survey accuracy or print approval.
+
+After reopening, the diagnostic registered a document-scoped IUpdater
+using UpdaterRegistry.RegisterUpdater and AddTrigger with
+Element.GetChangeTypeGeometry. Each model rebuilt after one interior
+vertex change and a vertical move, with no increase in warning count.
+See the installed 2027 SDK entries for Toposolid.GetSlabShapeEditor,
+SlabShapeEditor.ModifySubElement and ElementTransformUtils.MoveElement.
+The updater was active only in the experiment. Saved models cannot
+refresh themselves. Sheet notes, spot labels and view framing were
+outside this edit test. A production choice still needs a refresh
+strategy for those items and for edits made without the add-in.
