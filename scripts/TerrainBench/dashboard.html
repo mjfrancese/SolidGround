@@ -38,20 +38,21 @@ td,th{padding:8px;border-bottom:1px solid #dfebe4}th{position:sticky;top:0;backg
 <input id="search" type="search" placeholder="Find a state or case" aria-label="Filter by name">
 <select id="sort" aria-label="Sort order"><option>Largest error</option><option>Most gaps</option><option>Case name</option><option>Largest regression</option></select>
 <button id="download">Save CSV</button></nav>
-<p id="count"></p><div class="scroll"><table><thead><tr><th>Case</th><th>Method</th><th>Points / cap</th><th>Compared</th><th>Gaps</th><th>Before cm</th><th>Max cm</th><th>RMS cm</th><th>P95 cm</th><th>Bias cm</th><th>Edge cm</th><th>Interior cm</th><th>Selection ms</th></tr></thead><tbody></tbody></table></div></section>
+<p id="count"></p><div class="scroll"><table><thead><tr><th>Case</th><th>Method</th><th>Points / cap</th><th>Compared</th><th>Gaps</th><th>Before in</th><th>Max in</th><th>RMS in</th><th>P95 in</th><th>Bias in</th><th>Edge in</th><th>Interior in</th><th>Selection ms</th></tr></thead><tbody></tbody></table></div></section>
 <section><h2>Revit 2027 &middot; Native surface checks</h2>
 <p>Disposable models &middot; Highest face at each cell center, measured again after reopening. Full uses every valid point.</p>
-<div class="scroll"><table><thead><tr><th>Model</th><th>Points</th><th>Measured</th><th>Gaps</th><th>Unsupported</th><th>Max cm</th><th>RMS cm</th><th>Reopen &Delta; cm</th><th>Undo</th></tr></thead><tbody id="nativeRows"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Points</th><th>Measured</th><th>Gaps</th><th>Unsupported</th><th>Max in</th><th>RMS in</th><th>Reopen &Delta; in</th><th>Undo</th></tr></thead><tbody id="nativeRows"></tbody></table></div>
 <p id="nativeStatus">Awaiting local verification data.</p></section>
 <section><h2>Review still open</h2><p id="pending"></p>
 <p>Drafting review remains open. Check boundary legibility, missing areas, elevation labels and whether source limitations are clear. Native tests cover geometry, not the ribbon or sheet styling.</p>
 <details><summary>How to read the evidence</summary>
 <p>Terrain = curvature-aware. Control = every valid cell. Errors measure a Delaunay reconstruction at source cell centers. Positive bias means high. P95 is the nearest-rank absolute error. Edge cells touch missing land or the grid boundary on a side. Uncovered cells have no accepted triangle and are excluded from error statistics. A zero over measured cells cannot certify a gap.</p>
-<p>USGS 3DEP dynamic elevation and National Park Service Land Resources Division federal fee tracts. One compact single-ring sample per eligible state or district. This sample does not represent all properties. LowPS is mosaic pixel-size metadata. A one-meter output grid does not establish native resolution or ground accuracy. Canopy, sparse ground returns and interpolation can hide real terrain.</p>
+<p>USGS 3DEP dynamic elevation and National Park Service Land Resources Division federal fee tracts. One compact single-ring sample per eligible state or district. This sample does not represent all properties. LowPS is mosaic pixel-size metadata. A 3.28 ft output grid does not establish native resolution or ground accuracy. Canopy, sparse ground returns and interpolation can hide real terrain.</p>
 <p>Each completed row checks repeat export bytes, file integrity and independently reconstructed XYZ. Selection times are local observations, not controlled speed tests. Source and error images use the same grid. These are diagnostic plans, not Revit drawings or surveys.</p></details></section>
 <footer><a href="https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer">USGS 3DEP</a> · <a href="https://services1.arcgis.com/fBc8EJBxQRMcHlei/arcgis/rest/services/NPS_Land_Resources_Division_Boundary_and_Tract_Data_Service/FeatureServer/1">NPS tract data</a></footer>
 </main><script>
-const $=s=>document.querySelector(s),db={baseline:{},current:{}},fmt=v=>v==null?'—':(v*100).toFixed(2),list=v=>v.toLocaleString('en-US');
+const surveyFeet=m=>m*3937/1200,inches=m=>m/.0254;
+const $=s=>document.querySelector(s),db={baseline:{},current:{}},fmt=v=>v==null?'—':inches(v).toFixed(3),list=v=>v.toLocaleString('en-US');
 let choice='',rows=[],prior=new Map(),last='',current=[];
 const reviewFields=['draft','info','accuracy','note'];
 function review(row){
@@ -80,7 +81,7 @@ function refresh(){
  const b=$('#budget'),val=b.value;b.length=1;for(const n of [...new Set(data.filter(r=>r.mode!=='Control').map(r=>r.budget))].sort((a,b)=>a-b))b.add(new Option(list(n)+' points',n));b.value=val;
  $('#pending').textContent=window.availability||'Only completed cases are counted. See source notes below.';
  const models=window.native||[];
- $('#nativeRows').innerHTML=models.map(m=>'<tr><td>'+({Rollingslope:'Rolling slope',Concave:'Concave',Missingdata:'Missing data'}[m.key])+'</td><td>'+(m.budget===4032?'Full':list(m.budget))+'</td><td>'+list(m.measured)+'</td>'+[m.missing,m.unsupported].map(n=>'<td class="'+(n?'bad':'good')+'">'+n+'</td>').join('')+[m.max,m.rms,m.change].map(n=>'<td>'+(n*100).toFixed(4)+'</td>').join('')+'<td>'+(m.undo?'Removed':'Check')+'</td></tr>').join('');
+ $('#nativeRows').innerHTML=models.map(m=>'<tr><td>'+({Rollingslope:'Rolling slope',Concave:'Concave',Missingdata:'Missing data'}[m.key])+'</td><td>'+(m.budget===4032?'Full':list(m.budget))+'</td><td>'+list(m.measured)+'</td>'+[m.missing,m.unsupported].map(n=>'<td class="'+(n?'bad':'good')+'">'+n+'</td>').join('')+[m.max,m.rms,m.change].map(n=>'<td>'+inches(n).toFixed(4)+'</td>').join('')+'<td>'+(m.undo?'Removed':'Check')+'</td></tr>').join('');
  if(models.length)$('#nativeStatus').textContent=window.nativeNote||'Unsupported means the model shows a surface outside the valid grid.';
  filter()
 }
@@ -101,8 +102,8 @@ function pick(r){
  choice=r.detail;
  document.querySelectorAll('tr[data-id]').forEach(tr=>tr.classList.toggle('pick',rows[tr.dataset.id]===r));
  $('#heading').textContent=r.name+' · '+r.mode+' · '+list(r.budget)+' points';
- $('#metrics').textContent=(r.lowPs?'USGS LowPS '+r.lowPs.toFixed(2)+ ' \u00b7 ':'')+list(r.valid)+' valid · '+r.missing+' missing · '+list(r.excluded)+' excluded · '+r.edgeGaps+' edge gaps · '+r.innerGaps+' interior gaps'+(r.worst?' · Worst at row '+r.worst.Row+', column '+r.worst.Column+' (zero-based)':'');
- const p=prior.get(choice);$('#delta').textContent=current.length&&p?'Max '+fmt(p.max)+' → '+fmt(r.max)+' cm · Gaps '+p.gaps+' → '+r.gaps:'Baseline only';
+ $('#metrics').textContent=(r.lowPs?'USGS LowPS '+surveyFeet(r.lowPs).toFixed(2)+' ft'+ ' \u00b7 ':'')+list(r.valid)+' valid · '+r.missing+' missing · '+list(r.excluded)+' excluded · '+r.edgeGaps+' edge gaps · '+r.innerGaps+' interior gaps'+(r.worst?' · Worst at row '+r.worst.Row+', column '+r.worst.Column+' (zero-based)':'');
+ const p=prior.get(choice);$('#delta').textContent=current.length&&p?'Max '+fmt(p.max)+' → '+fmt(r.max)+' in · Gaps '+p.gaps+' → '+r.gaps:'Baseline only';
  const active=current.length?'current':'baseline';
  for(const [run,key] of [[active,r.key],['baseline',choice],[active,choice]])if(!db[run][key])load(run,key);draw()
 }
@@ -110,15 +111,15 @@ function draw(){
  const r=rows.find(t=>t.detail===choice);if(!r)return;
  const a=current.length?db.current:db.baseline,g=a[r.key],p=prior.get(choice),before=db.baseline[choice]?.errors,after=current.length?a[choice]?.errors:null;
  const scale=Math.max(.001,p?.max||0,r.max||0);
- $('#scale').innerHTML='−'+fmt(scale)+' <i class="legend"></i> +'+fmt(scale)+' cm';
- $('#old').textContent=p?fmt(p.max)+' cm max · '+p.gaps+' gaps':'Awaiting baseline';
- $('#now').textContent=current.length?fmt(r.max)+' cm max · '+r.gaps+' gaps':'Awaiting current run';
+ $('#scale').innerHTML='−'+fmt(scale)+' <i class="legend"></i> +'+fmt(scale)+' in';
+ $('#old').textContent=p?fmt(p.max)+' in max · '+p.gaps+' gaps':'Awaiting baseline';
+ $('#now').textContent=current.length?fmt(r.max)+' in max · '+r.gaps+' gaps':'Awaiting current run';
  const canvases=document.querySelectorAll('canvas');
  canvases.forEach((c,k)=>{
  c.width=Math.round(c.clientWidth*2);c.height=Math.round(c.clientHeight*2);const ctx=c.getContext('2d');
  c.onpointermove=null;if(!g||k===1&&!before||k===2&&!after)return;
  const {w,h,source}=g,valid=source.filter(v=>v!=null),lo=Math.min(...valid),hi=Math.max(...valid),s=Math.min(c.width/w,c.height/h),x=(c.width-w*s)/2,y=(c.height-h*s)/2;
- $('#range').textContent=lo.toFixed(2)+' – '+hi.toFixed(2)+' m · '+w+' × '+h+' m';
+ $('#range').textContent=surveyFeet(lo).toFixed(2)+' – '+surveyFeet(hi).toFixed(2)+' US survey ft · '+surveyFeet(w).toFixed(1)+' × '+surveyFeet(h).toFixed(1)+' ft';
  const values=[source,before,after][k];
  for(let i=0;i<source.length;i++){
  const v=values[i],u=k?Math.min(1,Math.abs(v)/scale):(v-lo)/(hi-lo||1);
@@ -128,11 +129,11 @@ function draw(){
  }
  for(const ring of g.outlines||[]){ctx.beginPath();for(const [cx,cy] of ring)ctx.lineTo(x+cx*s,y+cy*s);ctx.strokeStyle='#102923';ctx.lineWidth=2;ctx.stroke()}
  const m=k===1?p:r;if(k&&m?.worst&&m.max>0){const cx=x+(m.worst.Column+.5)*s,cy=y+(m.worst.Row+.5)*s;ctx.beginPath();ctx.moveTo(cx-10,cy);ctx.lineTo(cx+10,cy);ctx.moveTo(cx,cy-10);ctx.lineTo(cx,cy+10);ctx.strokeStyle='#111';ctx.lineWidth=3;ctx.stroke()}
- c.onpointermove=e=>{let col=Math.floor((e.offsetX*2-x)/s),row=Math.floor((e.offsetY*2-y)/s),i=row*w+col;if(col<0||col>=w||row<0||row>=h)return;$('#probe').textContent='Row '+row+' · Column '+col+' · '+(source[i]==null?'Outside valid data':'Source '+source[i].toFixed(3)+' m · Before '+fmt(before?.[i])+' cm · Current '+fmt(after?.[i])+' cm')}
+ c.onpointermove=e=>{let col=Math.floor((e.offsetX*2-x)/s),row=Math.floor((e.offsetY*2-y)/s),i=row*w+col;if(col<0||col>=w||row<0||row>=h)return;$('#probe').textContent='Row '+row+' · Column '+col+' · '+(source[i]==null?'Outside valid data':'Source '+surveyFeet(source[i]).toFixed(3)+' ft · Before '+fmt(before?.[i])+' in · Current '+fmt(after?.[i])+' in')}
  })
 }
 document.querySelectorAll('#controls select,#controls input').forEach(c=>c.oninput=filter);
-$('#download').onclick=()=>{const keys=['name','group','mode','budget','points','valid','missing','excluded','compared','gaps','max','rms','p95','bias','edgeMax','innerMax','ms','digest'];let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([[[...keys,...reviewFields].join(','),...rows.map(r=>{const v=review(r);return [...keys.map(k=>r[k]),...reviewFields.map(k=>'"'+(v[k]||'').replaceAll('"','""')+'"')].join(',')})].join('\n')],{type:'text/csv'}));a.download='terrain-meters.csv';a.click();URL.revokeObjectURL(a.href)};
+$('#download').onclick=()=>{const measures=new Set(['max','rms','p95','bias','edgeMax','innerMax']);const keys=['name','group','mode','budget','points','valid','missing','excluded','compared','gaps','max','rms','p95','bias','edgeMax','innerMax','ms','digest'];let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([[[...keys.map(k=>measures.has(k)?k+'In':k),...reviewFields].join(','),...rows.map(r=>{const v=review(r);return [...keys.map(k=>measures.has(k)&&r[k]!=null?inches(r[k]):r[k]),...reviewFields.map(k=>'"'+(v[k]||'').replaceAll('"','""')+'"')].join(',')})].join('\n')],{type:'text/csv'}));a.download='terrain-inches.csv';a.click();URL.revokeObjectURL(a.href)};
 window.onresize=draw;
 function poll(){
  load('baseline','results');load('current','results');

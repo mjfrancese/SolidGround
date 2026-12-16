@@ -18,9 +18,14 @@ terrain in place. Treat partial output as incomplete.
 The drawing uses the same local samples, terrain profiles and separate legal
 loops as creation. It verifies the new toposolid and closed property line and
 attaches the original terrain identity and reversible V2 or V3 provenance.
-The sheet starts in projected grid orientation. Source heights in meters
-include the local frame's vertical origin. Each contour is set at an absolute
-interval converted to the model's local internal units. Every fifth one has
+The sheet starts in projected grid orientation. Convert the vertical origin
+from its declared source unit and the local offset from Revit internal feet
+to the same display unit before adding them. The sheet uses U.S. survey feet
+(1200/3937 meters) by default, or international feet (0.3048 meters) for an
+explicit international-foot export. Convert the area by the squared length
+factor. The plan scale gives ground feet per printed inch, and the scale bar
+uses the selected foot definition. Set contours at absolute intervals in
+feet converted back to the model's local internal units. Every fifth one has
 a stronger pen. A nearly flat site can have no contour crossings. If the
 parcel or terrain extent has a NODATA warning, the sheet also carries a
 partial coverage notice. Blank space alone cannot distinguish a missing
@@ -57,9 +62,11 @@ still apply.
 ## Local drawing evidence
 
 Use the [field dashboard procedure](comparison-benchmark.md#drawing-comparison).
-Each ignored `artifacts/field/native/NNN.json` contains `reduced` and
+Each ignored `artifacts/field/imperial/NNN.json` contains `reduced` and
 `standard` records with relative paths to the PDF, its preview PNG and an
-optional editable RVT. Alongside each PDF, the same basename has a Revit
+optional editable RVT. The adjacent `imperial-index.js` supplies the revised
+sheet, warning counts and geometric comparisons through `receiveImperial`.
+Alongside each original PDF, the same basename has a Revit
 measurement report (`.audit`), a parsed and rasterized PDF report (`.json`)
 and the measured graphic scale length in pixels (`.bar`). Generated reports
 and property data remain local. No Autodesk binaries or PDF dependencies
@@ -195,3 +202,102 @@ The largest combined source and sketch count was 18,228 on a host set to
 20,000. At each budget 88 sites reported off-axis sketch lines, up to 596
 warnings on one site. All remain visible in the audit. Automated checks do
 not establish visual approval of every sheet.
+
+## Off-axis sketch comparison and imperial reprints
+
+The original edge construction divided every straight run at the source
+pitch. Revit checks the sketch bearing on each line. A single long side
+could therefore generate hundreds of copies of the same warning. The
+creation preprocessor already recorded and dismissed transaction warnings.
+The live comparison found that the document could still list them after
+saving and reopening. The handling of warnings and errors is unchanged.
+
+On the most affected example, separate creation transactions attributed
+594 warnings to terrain and two to the legal property line. Creating at a
+temporary angle produced zero initially but all 596 returned on rotating
+back. A single straight sketch line with independent edge heights reduced
+the total to four. Moving and restoring both elements still left four.
+
+For the paired Revit 2027.4 study, a nonzero deviation below 0.2 degrees
+from a multiple of 45 degrees identified all 88 affected properties and
+none of the 421 controls. This is an observed construction heuristic,
+not an Autodesk tolerance or permission to round bearings. On those runs,
+keep the endpoints and insert intermediate shape points at their original
+coordinates after regeneration. All other runs keep the existing sketch
+construction. The separate legal profile is unchanged. The signed offset
+and retained-point checks still run for both outputs.
+
+### SDK and measurement evidence
+
+The installed Autodesk Revit 2027.4 SDK, host 27.4.0.31, documents
+`SlabShapeEditor.AddPoints(IList<XYZ>)` in `RevitAPI.xml`. It calls for
+distinct XY coordinates inside the element boundary, an enabled editor
+and regeneration after creation in the same transaction. Acceptance of
+points directly on the boundary is empirical for this host. The combined
+creation overload provides the enabled editor. The existing preflight
+supplies `Application.ShortCurveTolerance`. One added point only 0.0295 in
+from a retained sample did not survive as a distinct vertex. Retain that
+station as a sketch corner when the separation is within this tolerance.
+
+Additional diagnostic members verified in the same SDK include
+`FailureMessageAccessor.GetFailingElementIds`, `GetFailureDefinitionId`,
+`GuidEnum.Guid`, `FailuresAccessor.GetDocument`, `Document.GetWarnings`,
+`Toposolid.SketchId`, `PropertyLine.SketchId`, `Sketch.GetAllElements`,
+`Element.Id`, `ElementId.Value`, `CurveElement.GeometryCurve`,
+`Curve.GetEndPoint`, `Line.CreateUnbound`, `XYZ.Zero`, `XYZ.BasisZ`,
+`Transform.CreateRotationAtPoint`, `Transform.OfPoint`,
+`CurveLoop.CreateViaTransform`, `ElementTransformUtils.RotateElement`,
+`RotateElements`, `MoveElement`, `Document.ActiveProjectLocation` and
+`ProjectLocation.GetProjectPosition` with its four position values.
+The observed off-axis warning ID was `ec905b6a-064b-48e1-a6c7-51e2cf092490`.
+No runtime filter uses this ID.
+
+The imperial print check independently converts the retained point CSV
+and source origin, checks the area, high and low notes, contour intervals,
+foot definition and engineer scale, and measures the printed scale bar.
+The grid comparison still runs in the source units. A different paper
+scale moves the section locator in proportion to its distance from the
+viewport center. Browser measurements and the review CSV use U.S. survey
+feet for ground lengths, square feet for areas and inches for differences.
+
+### Results of the imperial reprint and warning study
+
+Revit 2027.4 generated 1,018 comparisons for 509 buildable study sites.
+Both source declines remained declined. At each source budget the original
+8,266 messages fell to 277, with 131 on the terrain and 146 on the
+property line. Counts fell on 82 sites. Six retained their original counts
+and the 421 controls remained clear. The remaining messages all identified
+lines with real near-axis bearings. Their maximum measured direction
+difference from the original lines was below 0.000001 degree. Project
+position, parcel area and grid coverage passed the existing comparisons.
+Two previously covered unsupported centers remained per budget.
+
+The comparison kept both difference flags for one site. At each budget
+25 perimeter heights differed by up to 0.00176 in. Independent interpolation
+from the four adjacent source centers showed that every changed height was
+closer to the input. At another site one height per budget also improved
+by less than the comparison threshold. No sampled center was added or lost.
+The largest grid-center change between the two edge constructions was
+under 0.000012 in. This measures agreement with the previous mesh, not
+field accuracy.
+
+The close-point run originally failed its count check at 493 of 494
+stations. With the sketch corner preserved, the original and revised
+models both represent the close inputs with one vertex in the original
+position. All 494 stations were applied and the retained-point check
+passed before and after reopening. Warnings fell from 168 to three.
+The revised construction affected this site alone in the recorded inputs.
+
+Twenty revised files were reopened, moved and restored in disposable
+transactions. No new warning appeared on edit. The 2,212 checked PDF files
+include the pre-cut baseline, the revised sheet, and a separate intermediate
+cut sheet for each originally affected case. Automated geometry, paper
+scale and text checks are distinct from visual approval. These are
+education-license outputs for noncommercial review. No working add-in
+was replaced. The diagnostic runs exercised the sheet and terrain code,
+not a ribbon click or the full interactive acquisition path.
+
+Signed diagnostic Revit assembly SHA-256 values for the imperial batch
+and the close-point rerun, respectively, were
+`359EFD3B1D73F52802155722AA3BB4386E69BAF503028AD9CC18F72F3D29ACE2`
+and `3B9671A83092ECE04966415D1F71C7051EFCA03880CA38B5DB7062F73CE53A34`.

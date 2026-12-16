@@ -1,9 +1,15 @@
 ﻿// Grid coordinates are meters from the northwest corner, with north at the top.
 // The renderer consumes observed Revit heights. It never edits model geometry.
+// Field-study drawings use SolidGround's default U.S. survey foot.
+const surveyFoot = 1200 / 3937;
+const feet = meters => meters == null ? null : meters / surveyFoot;
+const squareFeet = area => area == null ? null : area / (surveyFoot * surveyFoot);
+const inches = meters => meters == null ? null : meters / .0254;
 function terrainDrawing(row, grid, raster) {
   const {w,h,outline,holes,code,state}=row;
   if(!grid.native || !row.native?.measured) return null;
-  const heights=grid.native.map((v,i)=>v==null||grid.source[i]==null?null:grid.source[i]+v);
+  const sourceHeights=grid.native.map((v,i)=>v==null||grid.source[i]==null?null:grid.source[i]+v);
+  const heights=sourceHeights.map(feet);
   let low=-1,high=-1;
   heights.forEach((z,i)=>{
     if(z==null)return;
@@ -16,7 +22,7 @@ function terrainDrawing(row, grid, raster) {
     const base=10**Math.floor(Math.log10(value));
     return [1,2,2.5,5,10].find(n=>base*n>=value)*base;
   };
-  const interval=nice(Math.max(.1,relief/30));
+  const interval=nice(Math.max(.25,relief/30));
   const scale=Math.min(610/w,520/h),left=363-scale*w/2,top=380-scale*h/2;
   const X=x=>left+x*scale,Y=y=>top+y*scale;
   const f=x=>Number(x.toFixed(2)),xy=([x,y])=>f(X(x))+','+f(Y(y));
@@ -49,7 +55,7 @@ function terrainDrawing(row, grid, raster) {
     `<text x="${f(x)}" y="${f(y)}" font-size="${size}" font-weight="${weight}" fill="${color}" ${extra}>${esc(value)}</text>`;
   const small=(x,y,str)=>text(x,y,str,13,700,muted,'letter-spacing="1.5"');
   const rule=(d,color='#b7c7c1',width=1)=>`<path d="${d}" stroke="${color}" stroke-width="${width}" fill="none"/>`;
-  const bar=nice(80/scale),size=bar*scale;
+  const bar=nice(feet(80/scale)),size=bar*surveyFoot*scale;
   let svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 780" width="1000" height="780" font-family="Arial,sans-serif">
   <title>Terrain review / ${esc(code)} / ${esc(state)}</title>
   <defs><clipPath id="tract"><path d="${path}" clip-rule="evenodd"/></clipPath>
@@ -61,7 +67,7 @@ function terrainDrawing(row, grid, raster) {
   svg+=text(964,55,'SG  /  '+code,23,700,paper,'text-anchor="end"');
   svg+=rule('M716 79V725M12 725H988',ink,1.5);
   svg+=`<g clip-path="url(#tract)"><rect x="12" y="79" width="704" height="646" fill="url(#gap)"/>
-    <image href="${raster(heights,w,h,min,max)}" x="${left}" y="${top}" width="${w*scale}" height="${h*scale}" preserveAspectRatio="none" style="image-rendering:pixelated"/>`;
+    <image href="${raster(sourceHeights,w,h,sourceHeights[low],sourceHeights[high])}" x="${left}" y="${top}" width="${w*scale}" height="${h*scale}" preserveAspectRatio="none" style="image-rendering:pixelated"/>`;
   const labels=[],occupied=[];
   const spots=high===low?[low]:[high,low];
   for(const i of spots){
@@ -98,26 +104,26 @@ function terrainDrawing(row, grid, raster) {
   // The north arrow and scale are outside the parcel's drawing rectangle.
   svg+=text(690,105,'N',16,700,ink,'text-anchor="middle"')+`<path d="M690 111L678 151L690 143L702 151Z" fill="${ink}"/><path d="M690 119V140L698 146Z" fill="white"/>`;
   svg+=text(690,165,'GRID',10,700,ink,'text-anchor="middle"');
-  svg+=rule(`M39 688v9h${size}v-9M${39+size/2} 697v-7`,ink,2)+text(39,714,'0',13)+text(39+size,714,f(bar)+' m',13,600,ink,'text-anchor="middle"');
+  svg+=rule(`M39 688v9h${size}v-9M${39+size/2} 697v-7`,ink,2)+text(39,714,'0',13)+text(39+size,714,f(bar)+' ft',13,600,ink,'text-anchor="middle"');
   svg+=text(687,704,'NAD83   /   EPSG '+row.epsg,14,600,muted,'text-anchor="end"');
-  svg+=small(738,114,'TRACT AREA')+text(738,148,Math.round(row.area).toLocaleString('en-US')+' m\u00b2',29,700);
-  svg+=text(738,174,f(row.perimeter)+' m total perimeter',15,500,muted);
+  svg+=small(738,114,'TRACT AREA')+text(738,148,Math.round(squareFeet(row.area)).toLocaleString('en-US')+' sq ft',24,700);
+  svg+=text(738,174,f(feet(row.perimeter))+' ft total perimeter',15,500,muted);
   svg+=rule('M738 195H966M738 366H966M738 535H966');
-  svg+=small(738,224,'ELEVATION  /  NAVD88')+text(738,259,relief.toFixed(2)+' m relief',24,700);
+  svg+=small(738,224,'NAVD88  /  U.S. SURVEY FT')+text(738,259,relief.toFixed(2)+' ft relief',24,700);
   svg+='<rect x="738" y="277" width="224" height="12" fill="url(#relief)"/>';
-  svg+=text(738,310,min.toFixed(2)+' m',15)+text(962,310,max.toFixed(2)+' m',15,500,ink,'text-anchor="end"');
-  svg+=text(738,343,f(interval)+' m contour interval',16,600);
+  svg+=text(738,310,min.toFixed(2)+' ft',15)+text(962,310,max.toFixed(2)+' ft',15,500,ink,'text-anchor="end"');
+  svg+=text(738,343,f(interval)+' ft contour interval',16,600);
   svg+=small(738,395,'PLAN KEY');
-  for(const [i,[name,color,width]] of [['NPS tract boundary',rust,3],['Index / '+f(5*interval)+' m','#3c6153',2],['Intermediate contour','#697e65',1]].entries()){
+  for(const [i,[name,color,width]] of [['NPS tract boundary',rust,3],['Index / '+f(5*interval)+' ft','#3c6153',2],['Intermediate contour','#697e65',1]].entries()){
     svg+=rule('M739 '+(423+28*i)+'h34',color,width)+text(784,428+28*i,name,15);
   }
   svg+='<rect x="739" y="499" width="34" height="14" fill="url(#gap)"/>'+text(784,512,'No sampled height',15);
   svg+=small(738,565,'REVIT  /  '+row.cap.toLocaleString('en-US')+' CAP')+text(738,595,row.points.toLocaleString('en-US')+' retained points',17,600);
-  svg+=text(738,621,(row.native.max*100).toFixed(2)+' cm max vs. grid',16);
+  svg+=text(738,621,(inches(row.native.max)).toFixed(2)+' in max vs. grid',16);
   svg+=text(738,647,row.missing+' missing  /  '+row.native.gaps+' uncovered',15)+text(738,672,holes.length+' exclusions  /  '+row.warnings.length+' warnings',15);
   const flag=row.edgeCount>=row.points&&row.edgeCount<row.valid?'Edge samples only':row.lowPs>1?'Coarser source detail':row.native.unsupported?'Outside grid support':row.missing?'Missing source data':'Use graphic scale';
   svg+=text(738,701,flag,16,700,flag==='Use graphic scale'?muted:rust);
-  svg+=text(34,752,'USGS 3DEP  /  NPS Land Resources Division  /  Revit heights sampled at 1 m',15,500,muted);
+  svg+=text(34,752,'USGS 3DEP  /  NPS Land Resources Division  /  Revit heights sampled at 3.28 ft',15,500,muted);
   svg+=text(966,752,'SITE REVIEW ONLY  /  NOT A SURVEY',14,700,rust,'text-anchor="end"');
   return svg+'</svg>';
 }

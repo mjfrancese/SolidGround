@@ -3,6 +3,7 @@ using SolidGround.Core.Accuracy;
 using SolidGround.Core.Geometry;
 using SolidGround.Core.Terrain;
 using SolidGround.Core.Transformations;
+using SolidGround.Core.Units;
 using SolidGround.Revit.Diagnostics;
 
 namespace SolidGround.Revit.Geometry;
@@ -16,8 +17,9 @@ internal static class NativeSurfaceReport
             var comparison = SurfaceMeshComparison.Measure(grid, ReadFacets(top, frame));
             string coverage = FormattableString.Invariant(
                 $"Revit mesh: {comparison.Measured} measured, {comparison.Gaps} uncovered, {comparison.OutsideSupport} over missing or excluded centers.");
-            string errors = comparison.Worst is { } worst
-                ? FormattableString.Invariant($"Maximum difference {Math.Abs(worst.SignedResidual) * 100:G4} cm at zero-based row {worst.Row}, column {worst.Column}. RMS {comparison.RmsMeters * 100:G4} cm.")
+            static double Inches(double meters) => LengthConverter.Convert(meters, LengthUnit.Meter, LengthUnit.InternationalFoot) * 12;
+            string errors = comparison.Worst is { } worst && comparison.RmsMeters is double rms
+                ? FormattableString.Invariant($"Maximum difference {Inches(Math.Abs(worst.SignedResidual)):G4} in at zero-based row {worst.Row}, column {worst.Column}. RMS {Inches(rms):G4} in.")
                 : "No measurable mesh. Elevation error is unknown.";
             string summary = coverage + " " + errors;
             AddInLog.Info(summary);

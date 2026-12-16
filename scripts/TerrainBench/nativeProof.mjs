@@ -24,15 +24,21 @@ export function sheetIssues({code, audit, print, bar, reference, area, elevation
     Math.abs(measured.RmsMeters-reference.rms)>.00001)issues.push('Surface residuals');
  const text=print.pages[0]?.text||'';
  if((missing>0)!==text.includes('PARTIAL COVERAGE'))issues.push('Missing-data notice');
- const hi=spotText(Math.max(...elevations)),lo=spotText(Math.min(...elevations));
- const expected=['SG-'+code,'PLAN SCALE 1 : '+Scale+' /','HI '+hi,
-   'Retained range '+lo+' to '+hi+' m','NAVD88','Site form only',
+ // Older proof sets have no display-unit tag. Keep verifying their original labels.
+ const imperial=audit.unit==='us-ft'||audit.unit==='ft';
+ const factor=audit.unit==='us-ft' ? 1200/3937 : imperial ? .3048 : 1;
+ const suffix=imperial?' ft':' m';
+ const hi=spotText(Math.max(...elevations)/factor),lo=spotText(Math.min(...elevations)/factor);
+ const expected=['SG-'+code,imperial?'PLAN SCALE 1 in = '+Scale/12+' ft /':'PLAN SCALE 1 : '+Scale+' /','HI '+hi,
+   'Retained range '+lo+' to '+hi+suffix,'NAVD88','Site form only',
    'Terrain points '+elevations.length.toLocaleString('en-US')+' retained',
-   'Contour step '+audit.Interval+' m / index '+(5*audit.Interval)+' m'];
+   'Contour step '+audit.Interval+suffix+' / index '+(5*audit.Interval)+suffix];
+ if(imperial)expected.push('Mapped area '+(area/(factor*factor)).toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1})+' sq ft',
+   'Contours in '+(audit.unit==='us-ft'?'U.S. survey ft':'international ft'));
  if(hi!==lo)expected.push('LO '+lo);
  if(audit.vertices!==elevations.length||expected.some(label=>!text.includes(label)))
    issues.push('Sheet labels or spot heights');
- const meters=Number(/N GRID 0 ([\d.]+) m/.exec(text)?.[1]);
+ const meters=Number((imperial?/N GRID 0 ([\d.]+) ft/:/N GRID 0 ([\d.]+) m/).exec(text)?.[1])*factor;
  const barError=Math.abs(bar.pixels-meters/.0254/Scale*print.render.pixelsPerInch);
  // Allow a rasterized pixel at each end of the line.
  if(!(barError<=2))issues.push('Printed scale bar');

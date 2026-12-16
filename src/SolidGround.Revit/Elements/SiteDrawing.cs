@@ -17,13 +17,12 @@ internal static class SiteDrawing
         double ScaleError, IReadOnlyList<string> Warnings);
 
     private static double Feet(double meters) => RevitUnitConversion.ToInternal(meters, LengthUnit.Meter);
-    private static double Meters(double feet) => UnitUtils.ConvertFromInternalUnits(feet, UnitTypeId.Meters);
     private static XYZ Paper(double x, double y) => new(x / 12, y / 12, 0);
 
     private static readonly double[] Rises = [.24, .43, .65, .9, 1.2];
     private static readonly double[] Runs = [.83, 1.16, 1.55, 2.1, 2.8, 3.6, 4.7, 5.8];
-    private static readonly int[] Scales = { 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 600, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000 };
-    private static int Fit(double ratio) => Scales.First(s => s >= ratio);
+    private static readonly int[] FeetPerInch = [5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 150, 200, 250, 300, 400, 500, 600, 800, 1000];
+    private static int Fit(double ratio) => 12 * FeetPerInch.First(s => 12 * s >= ratio);
 
     internal static IReadOnlyList<string> Share(Application app, TerrainExportPayload payload, TerrainIdentity identity,
         IList<CurveLoop> profiles, IList<CurveLoop> legal, IList<XYZ> points, int? threshold, string directory,
@@ -68,17 +67,21 @@ internal static class SiteDrawing
         var level = All<Level>().FirstOrDefault(l => Math.Abs(l.ProjectElevation) < 1e-8) ?? Level.Create(doc, 0);
         var type = All<ToposolidType>().First();
         var frame = payload.Provenance.LocalFrame;
-        double datum = LengthConverter.Convert(frame.Origin.Elevation, frame.VerticalReference.Unit, LengthUnit.Meter);
+        var unit = frame.OutputUnit == LengthUnit.InternationalFoot ? LengthUnit.InternationalFoot : LengthConverter.DefaultOutputUnit;
+        string foot = unit == LengthUnit.UsSurveyFoot ? "U.S. survey ft" : "international ft";
+        double ToFeet(double internalFeet) => LengthConverter.Convert(internalFeet, LengthUnit.InternationalFoot, unit);
+        double ToInternal(double feet) => LengthConverter.Convert(feet, unit, LengthUnit.InternationalFoot);
+        double datum = LengthConverter.Convert(frame.Origin.Elevation, frame.VerticalReference.Unit, unit);
         var lo = points.MinBy(p => p.Z)!;
         var hi = points.MaxBy(p => p.Z)!;
-        double lower = datum + Meters(lo.Z), upper = datum + Meters(hi.Z);
-        double interval = new[] { .1, .2, .25, .5, 1, 2, 2.5, 5, 10, 20, 50, 100 }.First(v => v * 32 >= upper - lower);
+        double lower = datum + ToFeet(lo.Z), upper = datum + ToFeet(hi.Z);
+        double interval = new[] { .25, .5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 500 }.First(v => v * 32 >= upper - lower);
         var contours = type.GetContourSetting();
         foreach (var item in contours.GetContourSettingItems().ToArray()) contours.RemoveItem(item);
         var major = new ElementId(BuiltInCategory.OST_ToposolidContours);
         var minor = new ElementId(BuiltInCategory.OST_ToposolidSecondaryContours);
         for (int k = (int)Math.Floor(lower / interval) + 1; k * interval < upper; k++)
-            contours.AddSingleContour(Feet(k * interval - datum), k % 5 == 0 ? major : minor);
+            contours.AddSingleContour(ToInternal(k * interval - datum), k % 5 == 0 ? major : minor);
         type.SetContourSettting(contours);
         var top = ToposolidCreationService.Create(doc, cut.Profiles, points, type.Id, level.Id, ToposolidCreationService.DefaultStrategy);
         cut.Shape(top);
@@ -204,14 +207,14 @@ internal static class SiteDrawing
             Note(3.5, 10.35, "PARTIAL COVERAGE    /    Missing elevations do not indicate flat ground.", bold);
         Note(11.74, 10.35, "02    /    LANDFORM", bold);
         Note(11.74, 5.98, "SITE DATA", bold);
-        Note(11.74, 5.6, $"Mapped area       {parcel.Area * Math.Pow(Meters(1), 2):N1} m\u00b2");
-        Note(11.74, 5.29, $"Retained range    {lower:F2} to {upper:F2} m");
+        Note(11.74, 5.6, $"Mapped area       {parcel.Area * Math.Pow(ToFeet(1), 2):N1} sq ft");
+        Note(11.74, 5.29, $"Retained range    {lower:F2} to {upper:F2} ft");
         Note(11.74, 4.98, $"Vertical datum     {frame.VerticalReference.Datum}");
-        Note(11.74, 4.67, $"Contour step       {interval:0.##} m    /    index {5 * interval:0.##} m");
+        Note(11.74, 4.67, $"Contour step       {interval:0.##} ft    /    index {5 * interval:0.##} ft");
         Note(11.74, 4.36, $"Terrain points     {points.Count:N0} retained");
         Note(11.74, 3.60, "READING THE PLAN", bold);
         Note(11.74, 3.22, "Heavy outline     Mapped property line");
-        Note(11.74, 2.92, "Fine lines           Terrain contours in meters");
+        Note(11.74, 2.92, $"Fine lines           Contours in {foot}");
         Note(11.74, 2.62, "HI / LO               Retained spot heights");
         Note(11.74, 2.17, "Site form only. Verify critical heights on site.");
         Note(11.74, 1.85, "Not a survey or a grading plan.");
@@ -220,19 +223,19 @@ internal static class SiteDrawing
         Note(5.0, .96, "SOURCE    /    LOCAL GRID", bold);
         Note(5.0, .61, source.Length <= 62 ? source : "See embedded terrain provenance for source details.");
         Note(11.74, .94, "PLAN SCALE", bold);
-        Note(11.74, .59, $"1 : {plan.Scale}    /    17 x 11 in");
+        Note(11.74, .59, $"1 in = {plan.Scale / 12} ft    /    17 x 11 in");
         Note(14.94, .81, number, title);
         Note(10.85, 10.32, "N", bold, true);
         Rule(10.85, 10.14, 10.85, 9.72);
         Rule(10.85, 10.14, 10.76, 9.91);
         Rule(10.85, 10.14, 10.94, 9.91);
         Note(10.85, 9.57, "GRID", regular, true);
-        double bar = new[] { 1d, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500 }.Last(v => Feet(v) * 12 / plan.Scale < 2.3);
-        double length = Feet(bar) * 12 / plan.Scale;
+        double bar = new[] { 1d, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000 }.Last(v => ToInternal(v) * 12 / plan.Scale < 2.3);
+        double length = ToInternal(bar) * 12 / plan.Scale;
         Rule(.77, 1.81, .77 + length, 1.81);
         foreach (double x in new[] { .77, .77 + length / 2, .77 + length }) Rule(x, 1.76, x, 1.89);
         Note(.77, 1.59, "0", regular, true);
-        Note(.77 + length, 1.59, $"{bar} m", regular, true);
+        Note(.77 + length, 1.59, $"{bar} ft", regular, true);
         var edges = legal.Concat(profiles).SelectMany(loop => loop.Cast<Curve>()).Select(c =>
             (A: Map(c.GetEndPoint(0)), B: Map(c.GetEndPoint(1)))).ToArray();
         bool Clear(double x, double y, double halfWidth)
@@ -285,11 +288,11 @@ internal static class SiteDrawing
             var ends = new[] { p, q, r }.OrderBy(v => v.Elevation).ToArray();
             var start = frame.ToLocal(ends[0]);
             var finish = frame.ToLocal(ends[2]);
-            var unit = RevitUnitConversion.ToForgeTypeId(frame.OutputUnit);
-            XYZ Point(SolidGround.Core.Geometry.LocalCoordinate value) => new(UnitUtils.ConvertToInternalUnits(value.X, unit),
-                UnitUtils.ConvertToInternalUnits(value.Y, unit), UnitUtils.ConvertToInternalUnits(value.Elevation, unit));
+            var outputUnit = RevitUnitConversion.ToForgeTypeId(frame.OutputUnit);
+            XYZ Point(SolidGround.Core.Geometry.LocalCoordinate value) => new(UnitUtils.ConvertToInternalUnits(value.X, outputUnit),
+                UnitUtils.ConvertToInternalUnits(value.Y, outputUnit), UnitUtils.ConvertToInternalUnits(value.Elevation, outputUnit));
             var u = Point(start); var v = Point(finish);
-            double z0 = datum + Meters(u.Z), z1 = datum + Meters(v.Z);
+            double z0 = datum + ToFeet(u.Z), z1 = datum + ToFeet(v.Z);
             for (int k = (int)Math.Floor(z0 / (5 * interval)) + 1; k * 5 * interval < z1; k++)
             {
                 double z = k * 5 * interval;

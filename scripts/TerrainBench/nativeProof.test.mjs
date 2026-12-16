@@ -26,6 +26,22 @@ test('Matching terrain and actual-size print pass independently of the worst res
  assert.deepEqual(result.issues,[]);
  assert.ok(result.barError<1);
 });
+
+test('Imperial reprints verify foot definition, area, spot heights, contours and engineer scale',()=>{
+ for(const [unit,foot,label] of [['us-ft',1200/3937,'U.S. survey ft'],['ft',.3048,'international ft']]){
+   const input=example();
+   Object.assign(input.audit,{unit,Scale:480,area:10000*foot*foot});
+   input.area=input.audit.area;
+   input.elevations=[-1.5*foot,1.25*foot,5500*foot];
+   input.bar.pixels=160;
+   input.print.pages[0].text='SG-TEST PLAN SCALE 1 in = 40 ft / N GRID 0 80 ft HI 5500.00 LO -1.50 '+
+     'Mapped area 10,000.0 sq ft Retained range -1.50 to 5500.00 ft NAVD88 Site form only '+
+     'Terrain points 3 retained Contour step 0.5 ft / index 2.5 ft Contours in '+label;
+   assert.deepEqual(sheetIssues(input).issues,[]);
+   input.print.pages[0].text=input.print.pages[0].text.replace('80 ft','80 m').replace('10,000.0','10,001.0');
+   assert.deepEqual(sheetIssues(input).issues,['Sheet labels or spot heights','Printed scale bar']);
+ }
+});
 test('Missing elevations require a visible notice even with no gaps in supported cells',()=>{
  const input=example();
  input.missing=5;

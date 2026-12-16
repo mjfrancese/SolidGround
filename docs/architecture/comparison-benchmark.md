@@ -105,7 +105,8 @@ Open `artifacts/lab/dashboard.html` locally. It reloads adjacent results every 1
 Optional native.js provides window.native model rows, nativeNote and availability.
 Native checks are separate from offline refreshes. Save reviews before switching rows.
 Reviews stay local to the browser, case and points digest. Export filtered CSV to keep
-a copy. CSV residuals are meters. On-screen values are centimeters. Drafting and
+a copy. The dashboard and its CSV show residuals in inches. Heights and grid
+dimensions use U.S. survey feet. The underlying grid stays in meters. Drafting and
 information quality remain open for review.
 
 ### Disposable Revit 2027.4 checks
@@ -250,6 +251,13 @@ evidence for changed cases before updating the corresponding bindings. The dashb
 Revit or requests data from outside services.
 
 ### Drawing comparison
+
+The field study shows lengths and elevations in U.S. survey feet, areas in
+square feet and differences in inches, including its review CSV. The native
+before and after sheets use the same engineer scale at each budget. Select
+the off-axis example to compare warnings from creation with those recorded
+after reopening and moving the two elements back and forth. Cases without a
+saved model show that the edit was not tested.
 
 The dashboard first pairs the original Revit plan with the [native site sheet](native-site-drawings.md)
 at either point budget. Drafting feedback is stored separately for each native budget. The

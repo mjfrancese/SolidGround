@@ -13,7 +13,7 @@ const address=read(dir+'address-summary.json');
 const bindings=read(out+'bindings.json');
 const hash=path=>createHash('sha256').update(fs.readFileSync(path)).digest('hex');
 function nativeSheets(code){
- const result=read(dir+'native/'+code+'.json');
+ const result=read(dir+'imperial/'+code+'.json');
  if(!result||typeof result!=='object')return null;
  const asset=value=>{
    if(typeof value!=='string'||!value.trim())return null;
@@ -72,7 +72,7 @@ for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
  row.image=fs.existsSync('artifacts/imagery/registration/'+file)&&fs.existsSync('artifacts/imagery/'+code+'.jpg');
  const c=read('artifacts/context/'+file);
  row.context=c?.inputSha===input.sha?context(c):null;
- row.method=input.source.method||'USGS 3DEP image service';
+ row.method=(input.source.method||'USGS 3DEP image service').replace('1 m DEM','3.28 ft grid DEM');
  if(s.error){row.control=control(input,[],null);rows.push(row);continue}
  if(createHash('sha256').update(raw).digest('hex').toUpperCase()!==s.inputHash)throw Error('Changed input '+code);
  const primary=read(out+file);
@@ -150,11 +150,19 @@ const sections={};
 for(const code of ['001','002','005','035','460','511']){
  for(const id of [code,code+'s']){
    const section=read(dir+'sections/'+id+'.json');
-   if(section)sections[id]=section;
+   const scale=read(dir+'imperial/'+code+'.json')?.[id.endsWith('s')?'standard':'reduced']?.scale;
+   if(section&&scale){
+     // Keep the section marker registered to the same model point at the new paper scale.
+     const center=[5.94*80,880-5.83*80];
+     section.pixel=section.pixel.map((x,i)=>center[i]+(x-center[i])*section.scale/scale);
+     section.scale=scale;
+     sections[id]=section;
+   }
  }
 }
 const template=fs.readFileSync('scripts/TerrainBench/field.html','utf8')
  .replace('/* SECTIONS */{}',()=>JSON.stringify(sections))
- .replace('/* EDGE DATA */',fs.existsSync(dir+'edge-index.js')?"load('edge-index.js');":'');
+ .replace('/* EDGE DATA */',['imperial-index.js'].filter(file=>fs.existsSync(dir+file))
+   .map(file=>"load('"+file+"');").join(''));
 write(dir+'dashboard.html',template.replace('/* DRAWING */',()=>fs.readFileSync('scripts/TerrainBench/drawing.js','utf8')));
 console.log(rows.length,'attempted,',rows.filter(r=>r.native).length,'native,',rows.filter(r=>r.standardNative).length,'standard native,',rows.filter(r=>r.context).length,'context');

@@ -476,7 +476,7 @@ internal sealed class GroundPointPreview : UserControl
 
     private void UpdateStatus()
     {
-        string availability = IsPlacementEnabled ? " Place a point, drag the pin, or use arrow keys to move it by 0.0762 m (3 international inches)." : " Ground point placement is unavailable until preview data is ready.";
+        string availability = IsPlacementEnabled ? " Place a point, drag the pin, or use arrow keys to move it by 3 international inches." : " Ground point placement is unavailable until preview data is ready.";
         statusText.Text = SelectionStatus + availability;
         AutomationProperties.SetHelpText(plot, statusText.Text);
     }

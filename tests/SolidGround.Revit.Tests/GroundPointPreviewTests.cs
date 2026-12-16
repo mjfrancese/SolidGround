@@ -83,7 +83,7 @@ public sealed class GroundPointPreviewTests
                 double movedMeters = (nudged.X + 93.6038d) * Wgs84Ellipsoid.MetersPerDegreeLongitude(41.5912d);
                 Assert.InRange(movedMeters, 0.075d, 0.078d);
                 Assert.Equal(1, changes);
-                Assert.Contains(Descendants<TextBlock>(preview), text => text.Text.Contains("0.0762 m (3 international inches)", StringComparison.Ordinal));
+                Assert.Contains(Descendants<TextBlock>(preview), text => text.Text.Contains("3 international inches", StringComparison.Ordinal));
 
                 RaiseKey(preview, Key.Enter);
                 Assert.Equal(1, accepted);

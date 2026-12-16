@@ -106,11 +106,11 @@ internal sealed partial class SolidGroundDialogViewModel : ObservableObject
     public bool ShowAddress => EntryMode == LocationEntryMode.Address;
     public bool UsedNearbyTier => _flow.UsedNearbyTier;
     public string? NearbyTierNoticeText => UsedNearbyTier
-        ? $"No parcel contains this point. Choose a nearby parcel explicitly (within {_nearbySearchRadiusMeters.ToString("N0", CultureInfo.InvariantCulture)} m)."
+        ? $"No parcel contains this point. Choose a nearby parcel explicitly (within {ParcelDistance(_nearbySearchRadiusMeters)})."
         : null;
     public string ContainmentLabel => SelectedParcelCandidate is null ? string.Empty :
         SelectedParcelCandidate.DistanceMeters == 0d ? "Contains the resolved location" :
-        $"Nearby: {SelectedParcelCandidate.DistanceMeters.ToString("N1", CultureInfo.InvariantCulture)} m from the resolved location";
+        $"Nearby: {ParcelDistance(SelectedParcelCandidate.DistanceMeters)} from the resolved location";
     public string SelectedParcelDetail => SelectedParcelCandidate is not { } selected ? string.Empty :
         DescribeParcel(selected);
     public string SelectedParcelSourceTerms => SelectedParcelCandidate is not { } selected ? string.Empty :
@@ -895,17 +895,26 @@ internal sealed partial class SolidGroundDialogViewModel : ObservableObject
         OnPropertyChanged(nameof(EstimateSummary));
     }
 
-    private static string DescribeEstimate(PreFetchEstimate estimate) =>
-        $"Estimated {estimate.ApproximateOneMeterSamples.ToString("N0", CultureInfo.InvariantCulture)} one-metre samples across " +
-        $"{estimate.EnvelopeSquareMeters.ToString("N0", CultureInfo.InvariantCulture)} m². {estimate.Label}";
+    private LengthUnit SiteUnit => SelectedOutputUnit == LengthUnit.InternationalFoot
+        ? LengthUnit.InternationalFoot : LengthConverter.DefaultOutputUnit;
 
-    private static string DescribeParcel(ParcelProximityCandidate selected)
+    internal string ParcelDistance(double meters) =>
+        FormattableString.Invariant($"{LengthConverter.Convert(meters, LengthUnit.Meter, SiteUnit):N1} ft");
+
+    internal string ParcelArea(double squareMeters) =>
+        FormattableString.Invariant($"{squareMeters / Math.Pow(LengthConverter.MetersPerUnit(SiteUnit), 2):N0} sq ft");
+
+    private string DescribeEstimate(PreFetchEstimate estimate) =>
+        $"Estimated {estimate.ApproximateOneMeterSamples.ToString("N0", CultureInfo.InvariantCulture)} samples at 3.28 ft spacing across " +
+        $"{ParcelArea(estimate.EnvelopeSquareMeters)}. {estimate.Label}";
+
+    private string DescribeParcel(ParcelProximityCandidate selected)
     {
         ParcelBoundaryCandidate candidate = selected.Candidate;
-        string description = $"Parcel {candidate.ParcelId} · {candidate.ComputedAreaSquareMeters.ToString("N0", CultureInfo.InvariantCulture)} m² · " +
+        string description = $"Parcel {candidate.ParcelId} · {ParcelArea(candidate.ComputedAreaSquareMeters)} · " +
             (selected.DistanceMeters == 0d
                 ? "Contains the resolved location"
-                : $"Nearby: {selected.DistanceMeters.ToString("N1", CultureInfo.InvariantCulture)} m from the resolved location");
+                : $"Nearby: {ParcelDistance(selected.DistanceMeters)} from the resolved location");
 
         if (candidate.LegalDescription is { } legalDescription)
         {

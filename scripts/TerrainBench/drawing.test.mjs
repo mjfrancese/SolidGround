@@ -14,17 +14,17 @@ test('Sheet uses measured heights, graphic scale, grid north and the selected ca
     assert.equal(values[8],12.25);
     return 'data:,';
   });
-  assert.match(svg,/HI 12\.25/);
-  assert.match(svg,/LO 10\.25/);
+  assert.match(svg,/HI 40\.19/);
+  assert.match(svg,/LO 33\.63/);
   assert.match(svg,/1,600 CAP/);
   assert.match(svg,/GRID/);
-  assert.match(svg,/0\.1 m contour interval/);
+  assert.match(svg,/0\.25 ft contour interval/);
   assert.match(svg,/EPSG 26915/);
-  assert.match(svg,/25\.00 cm max/);
+  assert.match(svg,/9\.84 in max/);
   assert.doesNotMatch(svg,/NaN|Infinity|undefined/);
-  assert.match(svg,/>0.5 m<\/text>/);
+  assert.match(svg,/>2 ft<\/text>/);
   const length=Number(svg.match(/M39 688v9h([0-9.]+)/)[1]);
-  assert.ok(Math.abs(length-.5*520/3)<1e-9);
+  assert.ok(Math.abs(length-2*(1200/3937)*520/3)<1e-9);
 });
 test('No contour crosses a square with a missing corner and the parcel hole stays clipped',()=>{
   const g=structuredClone(grid);
@@ -39,6 +39,6 @@ test('No model means no sheet. Flat terrain has one value and no artificial reli
   assert.equal(render(row,{...grid,native:null}),null);
   const svg=render(row,{source:Array(9).fill(0),native:Array(9).fill(0)},()=> 'data:,');
   assert.match(svg,/Z 0\.00/);
-  assert.match(svg,/0\.00 m relief/);
+  assert.match(svg,/0\.00 ft relief/);
   assert.doesNotMatch(svg,/NaN|Infinity|undefined/);
 });

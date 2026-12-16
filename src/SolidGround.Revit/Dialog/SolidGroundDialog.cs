@@ -391,12 +391,12 @@ internal sealed class SolidGroundDialog : Window
 
     private static Label Label(string caption, Control target, DialogPalette palette) => new() { Content = caption, Target = target, Foreground = palette.WindowText, Margin = new Thickness(0, 4, 0, 2) };
 
-    private static DataTemplate ParcelCandidateTemplate(DialogPalette palette)
+    private DataTemplate ParcelCandidateTemplate(DialogPalette palette)
     {
         FrameworkElementFactory panel = new(typeof(StackPanel));
         FrameworkElementFactory id = new(typeof(TextBlock)); id.SetBinding(TextBlock.TextProperty, new Binding("Candidate.ParcelId")); id.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold); panel.AppendChild(id);
-        FrameworkElementFactory status = new(typeof(TextBlock)); status.SetBinding(TextBlock.TextProperty, new Binding("DistanceMeters") { StringFormat = "Nearby distance: {0:N1} m (0 means contains the selected location)" }); status.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap); panel.AppendChild(status);
-        FrameworkElementFactory area = new(typeof(TextBlock)); area.SetBinding(TextBlock.TextProperty, new Binding("Candidate.ComputedAreaSquareMeters") { StringFormat = "Legal area: {0:N0} m²" }); panel.AppendChild(area);
+        FrameworkElementFactory status = new(typeof(TextBlock)); status.SetBinding(TextBlock.TextProperty, new Binding("DistanceMeters") { Converter = new ParcelMeasureConverter(_viewModel.ParcelDistance), StringFormat = "Nearby distance: {0}" }); status.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap); panel.AppendChild(status);
+        FrameworkElementFactory area = new(typeof(TextBlock)); area.SetBinding(TextBlock.TextProperty, new Binding("Candidate.ComputedAreaSquareMeters") { Converter = new ParcelMeasureConverter(_viewModel.ParcelArea), StringFormat = "Legal area: {0}" }); panel.AppendChild(area);
         FrameworkElementFactory source = new(typeof(TextBlock)); source.SetBinding(TextBlock.TextProperty, new Binding("Candidate.SourceIdentity") { StringFormat = "Source: {0}" }); source.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap); panel.AppendChild(source);
         return new DataTemplate { VisualTree = panel };
     }
@@ -471,6 +471,12 @@ internal sealed class SolidGroundDialog : Window
         preview.Margin = new Thickness(0, 12, 0, 0);
     }
 
+    private sealed class ParcelMeasureConverter(Func<double, string> display) : IValueConverter
+    {
+        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+            value is double measure ? display(measure) : DependencyProperty.UnsetValue;
+        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+    }
     private sealed class BooleanToVisibilityConverter : IValueConverter
     {
         internal static readonly BooleanToVisibilityConverter Instance = new();
