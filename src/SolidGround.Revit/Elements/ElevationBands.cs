@@ -25,6 +25,7 @@ internal sealed class SiteUpdater(AddInId id) : IUpdater
                 bool parcelChanged = changed.Contains(parcel.Id) || changed.Contains(parcel.SketchId) ||
                     doc.GetElement(parcel.SketchId) is Sketch sketch && sketch.GetAllElements().Any(changed.Contains);
                 if (!parcelChanged && !changed.Contains(top.Id)) continue;
+                if (state.Live != null) state = SiteDrawing.UpdateAnalysis(doc, top, parcel, sheet, state, parcelChanged);
                 SiteDrawing.Refresh(doc, top, parcel, sheet, surface, state);
                 foreach (var id in state.ReviewNotes ?? [])
                     if (doc.GetElement(id) is TextNote note && (parcelChanged || note.Text.StartsWith("SLOPE", StringComparison.Ordinal)))
@@ -35,7 +36,7 @@ internal sealed class SiteUpdater(AddInId id) : IUpdater
 }
 
 internal sealed record SiteState(string Top, string Parcel, string Sheet, string PlanPort, string IsoPort,
-    double Datum, LengthUnit Unit, string Vertical, int Retained, string[] Ink, string? IndexLines = null, string[]? Badges = null, string? Relief = null, string[]? ReviewNotes = null)
+    double Datum, LengthUnit Unit, string Vertical, int Retained, string[] Ink, string? IndexLines = null, string[]? Badges = null, string? Relief = null, string[]? ReviewNotes = null, LiveSheets? Live = null)
 {
     internal const string Key = "SolidGround.SiteBands.1";
 }

@@ -545,10 +545,11 @@ beside the existing template on first use. Its fixed graphics are family
 content. Drafting views hold editable regions and linework. Existing
 terrain sheets and older saved models keep their own layout.
 
-The analysis is a source snapshot. A terrain edit marks the slope note
-for review. A property edit flags all companion pages. Generate a new
-set from current inputs to replace the source analysis. PDF files are
-exports and do not change on their own.
+Older analysis sets carry only review-note IDs and retain their original
+review behavior. New sets store the generated sheet, view, viewport and
+content IDs with the terrain display. Changes apply inside the generated
+Revit document. The source project, exported PDFs and original analysis
+JSON remain independent files.
 
 - Dimensions follow each original legal ring, including holes. Direction
   changes above 12 degrees split annotation runs. This is a drafting
@@ -591,3 +592,45 @@ five keys. Independent grade areas agreed within 0.001 square foot per
 class and the mixed-zone overlay agreed within 0.01 square foot per zone.
 Four final screenings returned zones, one returned no mapped coverage and
 one remained unavailable on retry. Neither unknown result implies low risk.
+
+### Model-linked dimensions and slope
+
+The installed Revit 2027 SDK (RevitAPI.xml) documents View.Duplicate,
+Sketch.Profile, Curve.Tessellate, Element.GetDependentElements,
+Document.EditFamily, Family.FamilyCategory, AnnotationLabel,
+IndependentTag.Create, LeaderEndCondition, SetLeaderEnd, TagHeadPosition,
+GetTaggedLocalElementIds and TagText. The imperial project template supplies
+a Mark label. The local family builder removes its original linework and
+sets the property line segment tag category. Only the resulting key family
+is loaded. The native plan shows the original PropertyLine. An inset fill
+keeps the boundary visible. A single segment near the midpoint carries the
+run Mark to avoid duplicate Mark warnings. Comments on the constituent
+segments give the run key and total. An unavailable family or unmatched
+segment falls back to a drawn key. A fitted curve never replaces a group
+of actual property segments. Along boundary means the sum of those edges.
+
+ViewSchedule.IsValidCategoryForSchedule, ViewSchedule.CreateSchedule,
+ScheduleDefinition.GetSchedulableFields, AddField and IsItemized are
+documented in the same SDK. The browser schedule exposes individual
+segments. The formatted sheet summary uses generated notes for combined
+lengths and estimated curve parameters. Preserve ring direction and
+starting corner because Revit may reverse a sketch on a move.
+
+The updater reads Toposolid.GetSlabShapeEditor, SlabShapeVertices and
+SlabShapeVertex.Position. Shape comparison uses relative heights. On
+recalculation the model supplies face gradients at sample centers at the
+original pitch. Unsupported centers stay gray. This is a different basis
+from the source grid's neighborhood average. The label identifies which
+method produced the sheet. Existing generated content is replaced inside
+a SubTransaction. A failed refresh rolls back that work and marks affected
+pages. A parcel change marks the FEMA result as belonging to the prior
+parcel. Request a new screening to send the revised boundary to FEMA.
+
+Three disposable Revit 2027.4 models reopened with 13 native keys across
+35 segments. The six dimension and grade sheets rendered identically
+before save and after reopen. A uniform five-foot lift left all six
+unchanged. Raising a point changed each grade map. Moving the property
+kept the same keys with no new warnings. The browser schedule exposed
+Mark, Distance, N/S, Bearing, E/W and Comments. The probe exercised the
+installed updater and used the same drawing sources in an isolated build.
+These tests did not cover editing a curve into the sketch or adding pages.

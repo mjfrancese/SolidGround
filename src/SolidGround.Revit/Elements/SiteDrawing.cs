@@ -450,7 +450,7 @@ internal static partial class SiteDrawing
         }
         var state = new SiteState(top.UniqueId, parcel.UniqueId, sheet.UniqueId, planPort.UniqueId, isoPort.UniqueId,
             datum, unit, frame.VerticalReference.Datum.ToString(), points.Count, [], indexLines.UniqueId, Relief: relief.UniqueId,
-            ReviewNotes: analysis == null ? null : DrawAnalysis(doc, analysis, number, source));
+            Live: analysis == null ? null : DrawAnalysis(doc, analysis, number, source, parcel, plan, ShapeKey(top)));
         var result = Refresh(doc, top, parcel, sheet, surface, state);
         StartingViewSettings.GetStartingViewSettings(doc).ViewId = sheet.Id;
         if (tx.Commit() != TransactionStatus.Committed || failures.HasBlockingFailure)

@@ -90,4 +90,16 @@ public sealed class SiteAnalysisTests
         Assert.Equal("W", BoundaryRuns.Bearing(new(1, 0), new(0, 0)));
         Assert.Equal("S", BoundaryRuns.Bearing(new(0, 1), new(0, 0)));
     }
+
+    [Fact]
+    public void EditedSurfaceUsesFaceGradeAndDoesNotExtendAcrossMissingTerrain()
+    {
+        var lot = new GeometryFactory().ToGeometry(new Envelope(0, 12, 0, 10));
+        CoordinateZ a = new(0,0,5), b = new(10,0,6.5), c = new(10,10,6.5), d = new(0,10,5);
+        var map = SlopeMap.FromSurface(lot, 1, 1, [(a,b,c),(a,c,d)]);
+        Assert.Equal(100, map.Bands[2].Area, 8);
+        Assert.Equal(20, map.Bands[5].Area, 8);
+        Assert.NotEmpty(map.Arrows);
+        Assert.All(map.Arrows, arrow => Assert.Equal(-1, Math.Cos(arrow.Angle), 8));
+    }
 }

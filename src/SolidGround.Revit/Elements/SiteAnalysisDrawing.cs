@@ -1,4 +1,4 @@
-﻿using Autodesk.Revit.DB;
+using Autodesk.Revit.DB;
 using SolidGround.Core.Exports;
 using SolidGround.Core.SiteAnalysis;
 using SolidGround.Core.Terrain;
@@ -17,6 +17,7 @@ internal static partial class SiteDrawing
     internal static void EnsureAnalysisFamily(Application app)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(AnalysisFamily)!);
+        if (!File.Exists(TagPath)) BuildRunTag(app);
         if (!File.Exists(AnalysisFamily)) BuildTitleBlock(app, AnalysisFamily, true);
     }
 
@@ -74,15 +75,21 @@ internal static partial class SiteDrawing
             foreach (var part in Parts(item)) yield return part;
     }
 
-    private static string[] DrawAnalysis(Document doc, Analysis data, string number, string source)
+    private static LiveSheets DrawAnalysis(Document doc, Analysis data, string number, string source, PropertyLine parcel, ViewPlan plan, string shape, LiveSheets? prior = null, bool dimensions = true)
     {
-        if (!doc.LoadFamily(AnalysisFamily, out var family)) throw new InvalidOperationException("Analysis title block unavailable.");
-        var symbol = family.GetFamilySymbolIds().Single();
-        var drafting = Collect<ViewFamilyType>(doc).First(v => v.ViewFamily == ViewFamily.Drafting).Id;
+        if (prior == null)
+        {
+            if (!doc.LoadFamily(AnalysisFamily)) throw new InvalidOperationException("Analysis title block unavailable.");
+            if (File.Exists(TagPath)) doc.LoadFamily(TagPath);
+            CreateSegmentSchedule(doc);
+        }
+        var symbol = Collect<FamilySymbol>(doc).First(f => f.FamilyName == Path.GetFileNameWithoutExtension(AnalysisFamily)).Id;
+        var tagType = Collect<FamilySymbol>(doc).FirstOrDefault(f => f.FamilyName == Path.GetFileNameWithoutExtension(TagPath));
+        var anchors = dimensions ? AssignKeys(doc, parcel, data) : [];
         var styles = Collect<TextNoteType>(doc).ToDictionary(t => t.Name, t => t.Id);
         var normal = styles["SG - Note"]; var bold = styles["SG - Heading"]; var title = styles["SG - Title"];
         var white = styles["SG - White"];
-        var notes = new List<string>();
+        var pagesByKey = prior == null ? new Dictionary<string, LivePage>() : new(prior.Pages);
         var lot = data.Lot;
         var center = lot.EnvelopeInternal.Centre;
         double scale = data.Scale;
@@ -94,21 +101,53 @@ internal static partial class SiteDrawing
         var inkColor = new Color(19,62,61);
         var orange = new Color(204,71,30);
         var precision = new N.PrecisionModel(100);
-        XYZ Point(N.Coordinate p) => new(p.X - center.X, p.Y - center.Y, 0);
+        double factor = LengthConverter.Convert(1, data.Unit, LengthUnit.InternationalFoot);
         var pages = data.Runs.Chunk(8).ToArray();
-        for (int i = 0; i < pages.Length; i++)
-            Page(i == 0 ? "D" : "D" + (i + 1), "Property dimensions", "ESTIMATED GRID DIMENSIONS", pages[i]);
+        if (dimensions)
+            for (int i = 0; i < pages.Length; i++)
+                Page(i == 0 ? "D" : "D" + (i + 1), "Property dimensions", "ESTIMATED GRID DIMENSIONS", pages[i]);
         Page("S", "Slope analysis", "PERCENT GRADE", null);
         if (data.Flood != null) Page("F", "Flood zone screening", "EFFECTIVE FLOOD ZONES", null);
-        return notes.ToArray();
+        var starts = prior?.Starts ?? Parts(lot).SelectMany(p => p.InteriorRings.Prepend(p.ExteriorRing))
+            .Select(r => new RingStart(r.Coordinate.X - r.EnvelopeInternal.Centre.X,
+                r.Coordinate.Y - r.EnvelopeInternal.Centre.Y, NetTopologySuite.Algorithm.Orientation.IsCCW(r.Coordinates))).ToArray();
+        return new(pagesByKey, data.Crs, source, data.Slope.PitchX, data.Slope.PitchY, shape, starts);
 
         void Page(string suffix, string name, string heading, BoundaryRun[]? runs)
         {
-            var sheet = ViewSheet.Create(doc, symbol);
-            sheet.SheetNumber = number + "-" + suffix;
-            sheet.Name = name;
-            var view = ViewDrafting.Create(doc, drafting);
-            view.Name = sheet.SheetNumber + " " + name;
+            pagesByKey.TryGetValue(suffix, out var old);
+            var sheet = old == null ? ViewSheet.Create(doc, symbol) : (ViewSheet)doc.GetElement(old.Sheet);
+            var generated = new List<string>();
+            var previousTags = new List<IndependentTag>();
+            if (old != null)
+            {
+                var content = old.Content.Select(doc.GetElement).Where(e => e != null).ToList();
+                previousTags.AddRange(content.OfType<IndependentTag>());
+                var remove = content.Where(e => e is not IndependentTag).Select(e => e.Id).ToList();
+                if (remove.Count > 0) doc.Delete(remove);
+            }
+            if (old == null)
+            {
+                sheet.SheetNumber = number + "-" + suffix;
+                sheet.Name = name;
+            }
+            View view = old != null ? (View)doc.GetElement(old.View) : runs != null
+                ? (ViewPlan)doc.GetElement(plan.Duplicate(ViewDuplicateOption.Duplicate))
+                : ViewDrafting.Create(doc, Collect<ViewFamilyType>(doc).First(v => v.ViewFamily == ViewFamily.Drafting).Id);
+            XYZ Point(N.Coordinate p) => runs == null ? new(p.X - center.X, p.Y - center.Y, 0) : new(p.X * factor, p.Y * factor, 0);
+            if (runs != null)
+            {
+                view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_GenericModel), true);
+                view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Toposolid), true);
+                view.SetElementOverrides(parcel.Id, new OverrideGraphicSettings().SetProjectionLineColor(orange).SetProjectionLineWeight(8));
+                view.CropBoxActive = true;
+                view.CropBoxVisible = false;
+                var bounds = view.CropBox;
+                bounds.Min = new XYZ(center.X * factor - 4.97 * scale, center.Y * factor - 3.5 * scale, bounds.Min.Z);
+                bounds.Max = new XYZ(center.X * factor + 4.97 * scale, center.Y * factor + 3.5 * scale, bounds.Max.Z);
+                view.CropBox = bounds;
+            }
+            if (old == null) view.Name = sheet.SheetNumber + " " + name;
             view.Scale = data.Scale * 12;
             var ink = new SheetInk(doc, sheet, normal);
             ink.Note(.64, 10.23, name, white);
@@ -117,8 +156,8 @@ internal static partial class SiteDrawing
             ink.Note(11.1, 1.42, "GRID NORTH   |   " + data.Crs, bold, right: true);
             ink.Note(.65, .69, suffix == "F" ? $"{FloodScreen.Source}   |   {data.Flood!.Checked:MMM d, yyyy} UTC" :
                 source.Length <= 85 ? source : "See embedded terrain provenance for source details.");
-            ink.Note(11.77, 1.43, suffix == "S" ? "SLOPE   |   Source grid at creation" : "SOURCE   |   Original parcel at creation", bold);
-            notes.Add(ink.Ids[^1]);
+            ink.Note(11.77, 1.43, runs != null ? "PROPERTY   |   Revit property line" : suffix == "S" ? prior == null ? "SLOPE   |   Original elevation grid" : "SLOPE   |   Edited Revit surface" : "SOURCE   |   Original parcel at creation", bold);
+            string status = ink.Ids[^1];
             ink.Rule(.75, 1.65, 1.75, 1.65, weight: 9);
             ink.Rule(1.75, 1.65, 2.75, 1.65, weight: 2);
             for (int i = 0; i <= 2; i++)
@@ -132,6 +171,7 @@ internal static partial class SiteDrawing
             void Stroke(XYZ a, XYZ b, Color color, int weight)
             {
                 var curve = doc.Create.NewDetailCurve(view, Line.CreateBound(a, b));
+                generated.Add(curve.UniqueId);
                 view.SetElementOverrides(curve.Id, new OverrideGraphicSettings().SetProjectionLineColor(color).SetProjectionLineWeight(weight));
             }
             void Swatch(double y, Color color)
@@ -146,19 +186,21 @@ internal static partial class SiteDrawing
                 string key = $"SG - Analysis {color.Red}-{color.Green}-{color.Blue}";
                 if (!fills.TryGetValue(key, out var id))
                 {
-                    var type = (FilledRegionType)Collect<FilledRegionType>(doc).First().Duplicate(key);
+                    var type = Collect<FilledRegionType>(doc).FirstOrDefault(t => t.Name == key) ?? (FilledRegionType)Collect<FilledRegionType>(doc).First().Duplicate(key);
                     type.ForegroundPatternId = solid;
                     type.ForegroundPatternColor = color;
                     type.BackgroundPatternId = ElementId.InvalidElementId;
                     fills[key] = id = type.Id;
                 }
                 // Snap only the display rings above Revit's short-curve tolerance.
-                var display = NetTopologySuite.Precision.GeometryPrecisionReducer.Reduce(area, precision);
-                foreach (var polygon in Parts(display)) Fill(polygon);
-                void Fill(N.Polygon polygon)
+                var display = NetTopologySuite.Simplify.DouglasPeuckerSimplifier.Simplify(
+                    NetTopologySuite.Precision.GeometryPrecisionReducer.Reduce(area, precision), 0);
+                foreach (var batch in Parts(display).Chunk(48)) Fill(batch);
+                void Fill(N.Polygon[] batch)
                 {
                     var loops = new List<CurveLoop>();
-                    foreach (var ring in polygon.InteriorRings.Prepend(polygon.ExteriorRing))
+                    foreach (var member in batch)
+                    foreach (var ring in member.InteriorRings.Prepend(member.ExteriorRing))
                     {
                         var loop = new CurveLoop();
                         var pts = ring.Coordinates;
@@ -167,8 +209,15 @@ internal static partial class SiteDrawing
                     }
                     FilledRegion region;
                     try { region = FilledRegion.Create(doc, id, view.Id, loops); }
-                    catch (Autodesk.Revit.Exceptions.ArgumentException) when (polygon.NumPoints > 4)
+                    catch (Autodesk.Revit.Exceptions.ArgumentException) when (batch.Length > 1)
                     {
+                        Fill(batch[..(batch.Length / 2)]);
+                        Fill(batch[(batch.Length / 2)..]);
+                        return;
+                    }
+                    catch (Autodesk.Revit.Exceptions.ArgumentException) when (batch[0].NumPoints > 4)
+                    {
+                        var polygon = batch[0];
                         // Revit rejects a hole touching its shell at one grid corner.
                         var box = polygon.EnvelopeInternal;
                         double split = Math.Round(box.Centre.Y, 2);
@@ -177,11 +226,12 @@ internal static partial class SiteDrawing
                         {
                             var clip = polygon.Factory.ToGeometry(new N.Envelope(box.MinX, box.MaxX, range.Item1, range.Item2));
                             var piece = NetTopologySuite.Precision.GeometryPrecisionReducer.Reduce(polygon.Intersection(clip), precision);
-                            foreach (var part in Parts(piece)) Fill(part);
+                            foreach (var part in Parts(piece)) Fill([part]);
                         }
                         return;
                     }
                     region.SetLineStyleId(invisible);
+                    generated.Add(region.UniqueId);
                 }
             }
             void Row(double y, string label, string value)
@@ -191,12 +241,12 @@ internal static partial class SiteDrawing
             }
             if (runs != null)
             {
-                Paint(lot, new Color(215,232,220));
+                Paint(lot.Buffer(-.012 * scale), new Color(215,232,220));
                 Row(9.46, "02   |   MAPPED RUNS", $"{data.Runs.Count} total");
                 double y = 8.94;
                 foreach (var run in runs)
                 {
-                    string kind = run.Key[0] switch { 'C' => "Estimated arc", 'R' => "Irregular", _ => run.Bearing };
+                    string kind = run.Key[0] switch { 'C' => "Estimated arc", 'R' => "Along boundary", _ => run.Bearing };
                     Row(y, run.Key + "    " + kind, run.Length < 1 ? "<1 ft" : $"{run.Length:N0} ft");
                     y -= .34;
                     if (run.Key[0] == 'C')
@@ -212,7 +262,7 @@ internal static partial class SiteDrawing
                     ink.Note(11.77, 3.86, $"{Math.Abs(arc.Sweep):N0}°   |   {(arc.Sweep < 0 ? "Right" : "Left")}   |   Maximum gap {arc.Deviation:F2} ft");
                     ink.Note(11.77, 3.45, "Gap compares the curve with mapped chords.");
                 }
-                ink.Note(11.77, 2.6, "Irregular lengths follow mapped segments.");
+                if (runs.Any(r => r.Key[0] == 'R')) ink.Note(11.77, 2.6, "Along boundary adds the mapped segment lengths.");
                 ink.Note(11.77, 2.27, "Fitted arcs are estimates. Verify with a survey.");
             }
             else if (suffix == "S")
@@ -233,13 +283,20 @@ internal static partial class SiteDrawing
                 {
                     var p = Point(arrow.Point);
                     var d = new XYZ(Math.Cos(arrow.Angle), Math.Sin(arrow.Angle), 0);
-                    var tip = p + d * (.12 * scale);
-                    Stroke(p - d * (.12 * scale), tip, inkColor, 3);
-                    foreach (int sign in new[] { -1, 1 })
-                        Stroke(tip, tip - d * (.07 * scale) + new XYZ(-d.Y, d.X, 0) * (.05 * scale * sign), inkColor, 3);
+                    if (lot.Boundary.Distance(lot.Factory.CreatePoint(arrow.Point)) < .17 * scale) continue;
+                    XYZ n = new(-d.Y, d.X, 0);
+                    XYZ Corner(double u, double v) => p + (d * u + n * v) * scale;
+                    var marker = new SheetInk(doc, view, normal);
+                    foreach (double size in new[] { 1.24, 1.0 })
+                    {
+                        var dart = marker.Polygon(size > 1 ? new Color(255,255,255) : inkColor,
+                            Corner(.14 * size, 0), Corner(-.11 * size, .075 * size),
+                            Corner(-.06 * size, 0), Corner(-.11 * size, -.075 * size));
+                        generated.Add(dart.UniqueId);
+                    }
                 }
-                ink.Note(11.77, 3.8, "Arrows indicate local downhill direction.", bold);
-                ink.Note(11.77, 3.4, $"3 × 3 cells   |   {data.Slope.PitchX:F2} × {data.Slope.PitchY:F2} ft each");
+                ink.Note(11.77, 3.8, "Arrowheads point downhill. Color shows grade.", bold);
+                ink.Note(11.77, 3.4, prior != null ? $"Model samples   |   {data.Slope.PitchX:F2} × {data.Slope.PitchY:F2} ft" : $"3 × 3 cells   |   {data.Slope.PitchX:F2} × {data.Slope.PitchY:F2} ft each");
                 ink.Note(11.77, 3, "10% grade means 1 ft of rise over 10 ft of run.");
                 ink.Note(11.77, 2.6, "Field-check drainage and critical grades.");
             }
@@ -292,6 +349,7 @@ internal static partial class SiteDrawing
                 ink.Note(11.77, 2.5, "No flood elevation inferred from terrain.");
                 ink.Note(11.77, 2.13, "Preliminary screening only.", bold);
             }
+            if (runs == null)
             foreach (var polygon in Parts(lot))
             foreach (var ring in polygon.InteriorRings.Prepend(polygon.ExteriorRing))
             {
@@ -299,7 +357,7 @@ internal static partial class SiteDrawing
                 for (int i = 1; i < pts.Length; i++) Stroke(Point(pts[i - 1]), Point(pts[i]), orange, 8);
             }
             doc.Regenerate();
-            var port = Viewport.Create(doc, sheet.Id, view.Id, Paper(5.94, 5.6));
+            var port = old == null ? Viewport.Create(doc, sheet.Id, view.Id, Paper(5.94, 5.6)) : (Viewport)doc.GetElement(old.Port);
             doc.GetElement(port.GetTypeId()).get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL)?.Set(0);
             var keys = new List<(string Key, XYZ Anchor, int Side)>();
             if (runs != null)
@@ -310,7 +368,7 @@ internal static partial class SiteDrawing
                     var p = index.ExtractPoint(index.EndIndex / 2);
                     double Crossing(int sign) => lot.Intersection(lot.Factory.CreateLineString(
                         [p, new N.Coordinate(p.X + sign * (lot.EnvelopeInternal.Width + 1), p.Y)])).Length;
-                    keys.Add((run.Key, Point(p), Crossing(-1) <= Crossing(1) ? -1 : 1));
+                    keys.Add((run.Key, new XYZ(p.X - center.X, p.Y - center.Y, 0), Crossing(-1) <= Crossing(1) ? -1 : 1));
                 }
             }
             else if (suffix == "F" && data.Flood != null)
@@ -331,10 +389,28 @@ internal static partial class SiteDrawing
                     double y = Math.Clamp(5.6 + p.Y / scale, last + .34, 8.95 - .34 * --remaining);
                     last = y;
                     double x = 5.94 + side.Key * Math.Min(4.67, lot.EnvelopeInternal.Width / (2 * scale) + 1.08);
+                    if (runs != null && tagType != null && anchors.TryGetValue(key.Key, out var segment))
+                    {
+                        var mark = segment.get_Parameter(BuiltInParameter.ALL_MODEL_MARK);
+                        mark.Set(key.Key);
+                        var reference = new Reference(segment);
+                        var head = new XYZ(center.X * factor + (x - 5.94) * scale, center.Y * factor + (y - 5.6) * scale, 0);
+                        var tag = previousTags.FirstOrDefault(t => t.GetTaggedLocalElementIds().Contains(segment.Id)) ??
+                            IndependentTag.Create(doc, tagType.Id, view.Id, reference, true, TagOrientation.Horizontal, head);
+                        previousTags.Remove(tag);
+                        tag.LeaderEndCondition = LeaderEndCondition.Free;
+                        tag.SetLeaderEnd(reference, new XYZ((center.X + p.X) * factor, (center.Y + p.Y) * factor, 0));
+                        tag.TagHeadPosition = head;
+                        view.SetElementOverrides(tag.Id, new OverrideGraphicSettings().SetProjectionLineColor(inkColor));
+                        generated.Add(tag.UniqueId);
+                        continue;
+                    }
                     ink.Rule(5.94 + p.X / scale, 5.6 + p.Y / scale, x - side.Key * (runs == null ? .44 : .24), y);
                     ink.Note(x, y, key.Key, bold, true);
                 }
             }
+            foreach (var obsolete in previousTags) doc.Delete(obsolete.Id);
+            pagesByKey[suffix] = new(sheet.UniqueId, view.UniqueId, port.UniqueId, status, [.. ink.Ids, .. generated]);
         }
     }
 }

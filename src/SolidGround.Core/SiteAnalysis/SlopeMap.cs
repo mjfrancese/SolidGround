@@ -30,20 +30,59 @@ public sealed record SlopeMap(Shape[] Bands, IReadOnlyList<Downhill> Arrows, dou
 
     public static SlopeMap Calculate(ElevationGrid grid, Shape lot, Coordinate origin, LengthUnit feet)
     {
-        var factory = lot.Factory;
-        var arrows = new List<Downhill>();
+
         double factor = LengthConverter.Convert(1, grid.HorizontalReference.Unit.LinearUnit!.Value, feet);
         double dx = grid.CellSizeX * factor, dy = grid.CellSizeY * factor;
-        var runs = Enumerable.Range(0, 5).Select(_ => new List<Shape>()).ToArray();
-        int stride = Math.Max(1, (int)Math.Ceiling(Math.Max(grid.RowCount, grid.ColumnCount) / 7d));
-        for (int row = 0; row < grid.RowCount; row++)
+        var start = grid.GetCellCenter(0, 0);
+        return Classify(lot, dx, dy, (start.X - origin.X) * factor - dx / 2, (start.Y - origin.Y) * factor,
+            grid.RowOrder == GridRowOrder.NorthToSouth ? -dy : dy, grid.RowCount, grid.ColumnCount, (r,c) => Gradient(grid,r,c));
+    }
+
+    // Sample the edited top faces at cell centers. Outside the mesh stays unsupported.
+    public static SlopeMap FromSurface(Shape lot, double dx, double dy,
+        IEnumerable<(CoordinateZ A, CoordinateZ B, CoordinateZ C)> triangles)
+    {
+        var box = lot.EnvelopeInternal;
+        int rows = (int)Math.Ceiling(box.Height / dy), cols = (int)Math.Ceiling(box.Width / dx);
+        double x0 = box.MinX + dx / 2, y0 = box.MinY + dy / 2;
+        var field = new (double Grade, double Angle)?[rows, cols];
+        foreach (var (a,b,c) in triangles)
         {
-            var start = grid.GetCellCenter(row, 0);
-            double left = (start.X - origin.X) * factor - dx / 2, y = (start.Y - origin.Y) * factor;
-            int first = 0, previous = -1;
-            for (int col = 0; col <= grid.ColumnCount; col++)
+            double u = b.X - a.X, v = b.Y - a.Y, w = c.X - a.X, t = c.Y - a.Y;
+            double det = u * t - v * w;
+            if (det == 0) continue;
+            double east = ((b.Z - a.Z) * t - (c.Z - a.Z) * v) / det;
+            double north = ((c.Z - a.Z) * u - (b.Z - a.Z) * w) / det;
+            var bounds = new Envelope(a,b);
+            bounds.ExpandToInclude(c);
+            int lastRow = Math.Min(rows - 1, (int)Math.Floor((bounds.MaxY - y0) / dy));
+            int lastCol = Math.Min(cols - 1, (int)Math.Floor((bounds.MaxX - x0) / dx));
+            for (int r = Math.Max(0, (int)Math.Ceiling((bounds.MinY - y0) / dy)); r <= lastRow; r++)
+            for (int k = Math.Max(0, (int)Math.Ceiling((bounds.MinX - x0) / dx)); k <= lastCol; k++)
             {
-                var gradient = Gradient(grid, row, col);
+                double x = x0 + k * dx - a.X, y = y0 + r * dy - a.Y;
+                double i = (x * t - y * w) / det, j = (u * y - v * x) / det;
+                if (i >= -1e-10 && j >= -1e-10 && i + j <= 1 + 1e-10)
+                    field[r,k] = (100 * Math.Sqrt(east * east + north * north), Math.Atan2(-north,-east));
+            }
+        }
+        return Classify(lot, dx, dy, box.MinX, y0, dy, rows, cols, (r,c) => field[r,c]);
+    }
+
+    private static SlopeMap Classify(Shape lot, double dx, double dy, double left, double y0, double step,
+        int rows, int columns, Func<int,int,(double Grade, double Angle)?> sample)
+    {
+        var factory = lot.Factory;
+        var arrows = new List<Downhill>();
+        var runs = Enumerable.Range(0, 5).Select(_ => new List<Shape>()).ToArray();
+        int stride = Math.Max(1, (int)Math.Ceiling(Math.Max(rows, columns) / 7d));
+        for (int row = 0; row < rows; row++)
+        {
+            double y = y0 + row * step;
+            int first = 0, previous = -1;
+            for (int col = 0; col <= columns; col++)
+            {
+                var gradient = col == columns ? null : sample(row, col);
                 int band = gradient?.Grade switch { null => -1, < 5 => 0, < 10 => 1, < 20 => 2, < 35 => 3, _ => 4 };
                 if (band > 0 && col % stride == stride / 2 && row % stride == stride / 2)
                 {
@@ -53,8 +92,7 @@ public sealed record SlopeMap(Shape[] Bands, IReadOnlyList<Downhill> Arrows, dou
                 if (previous == band) continue;
                 if (previous >= 0)
                 {
-                    double low = (start.Y - origin.Y - grid.CellSizeY / 2) * factor;
-                    double high = (start.Y - origin.Y + grid.CellSizeY / 2) * factor;
+                    double low = y0 + (row - .5) * step, high = y0 + (row + .5) * step;
                     runs[previous].Add(factory.ToGeometry(new Envelope(left + first * dx, left + col * dx, low, high)));
                 }
                 previous = band;
