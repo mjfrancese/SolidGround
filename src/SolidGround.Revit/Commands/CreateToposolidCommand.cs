@@ -1083,11 +1083,11 @@ public sealed class CreateToposolidCommand : IExternalCommand
         {
             summary += Environment.NewLine + $"Revit reported {failureLog.Messages.Count} warning(s). First: {failureLog.Messages[0]} See the log for details.";
         }
-        Func<string, IReadOnlyList<string>>? draw = propertyLineProfiles is null ? null : directory =>
+        Func<string, bool, IReadOnlyList<string>>? draw = propertyLineProfiles is null ? null : (directory, flood) =>
             SiteDrawing.Share(document.Application, outcome.Payload, terrainIdentity, profiles, propertyLineProfiles,
                 points, context.NativeToposolidMaxPointThreshold, directory,
                 outcome.TerrainExtentPlan!.Warnings.Any(w => w.Kind is TerrainExtentWarningKind.LegalParcelContainsNoData
-                    or TerrainExtentWarningKind.TerrainExtentContainsNoData), cut!);
+                    or TerrainExtentWarningKind.TerrainExtentContainsNoData), cut!, outcome.TerrainExtentPlan.LegalLocalBoundary, flood);
         return ReportSuccess(context, draft!, toposolid!, projection, outcome.Payload.Provenance.Source.Attribution, summary, draw);
     }
 
@@ -1230,7 +1230,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
     /// derive a Cancelled/Failed result for a run that actually succeeded (error catalogue row 22's
     /// principle, generalized to every post-commit step, not only the placement-record write).
     /// </summary>
-    private static Result ReportSuccess(DocumentContext context, PlacementRecordDraft draft, Toposolid toposolid, ProjectionCharacteristicsMeasurement? projection, string? sourceAttribution, string? fidelitySummary, Func<string, IReadOnlyList<string>>? draw)
+    private static Result ReportSuccess(DocumentContext context, PlacementRecordDraft draft, Toposolid toposolid, ProjectionCharacteristicsMeasurement? projection, string? sourceAttribution, string? fidelitySummary, Func<string, bool, IReadOnlyList<string>>? draw)
     {
         long elementId = toposolid.Id.Value;
 

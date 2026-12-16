@@ -474,3 +474,21 @@ All retrieved 2026-09-27 unless noted.
    Nationwide Parcel Boundaries" today; whether "USA Parcels" is, or ever was, a current official Esri title
    for the same or a related item is unconfirmed. The underlying exclusion reason (Regrid-sourced,
    Regrid-licensed, restricted) is unaffected either way.
+
+## FEMA screening on request
+
+Checked December 16, 2026. The [FEMA National Flood Hazard Layer catalog](https://catalog.data.gov/dataset/national-flood-hazard-layer)
+identifies public access and links the government works license. The
+[effective NFHL service](https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer)
+supplies zones (28), panels (3), map revisions (1) and amendment points
+(34). Only the explicit FEMA action submits parcel geometry and the
+projected EPSG code. No keys, street addresses or owner attributes are
+sent. Credit appears in the action, the sheet and the analysis provenance
+export alongside the service, UTC check time, zones, panel dates and
+map-change counts. The original terrain export remains independent.
+
+This is preliminary screening. A touch has zero area. Empty, incomplete
+or unavailable coverage cannot establish low risk. Check the effective
+panel, letters and local rules at the [Map Service Center](https://msc.fema.gov/portal/home)
+before design decisions. The screening does not determine insurance
+requirements, flood elevations or buildability.

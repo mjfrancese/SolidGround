@@ -62,8 +62,11 @@ public sealed class SolidGroundApplication : IExternalApplication
             var updater = new SiteUpdater(application.ActiveAddInId);
             UpdaterRegistry.RegisterUpdater(updater, true);
             UpdaterRegistry.AddTrigger(updater.GetUpdaterId(),
-                new ElementMulticlassFilter(new List<Type> { typeof(Toposolid), typeof(PropertyLine) }),
+                new ElementClassFilter(typeof(Toposolid)),
                 Element.GetChangeTypeGeometry());
+            UpdaterRegistry.AddTrigger(updater.GetUpdaterId(),
+                new ElementMulticlassFilter(new List<Type> { typeof(PropertyLine), typeof(Sketch) }),
+                Element.GetChangeTypeAny());
 
             return Result.Succeeded;
         }

@@ -20,14 +20,22 @@ internal sealed class SiteUpdater(AddInId id) : IUpdater
         {
             var state = JsonSerializer.Deserialize<SiteState>(surface.ApplicationDataId)!;
             if (doc.GetElement(state.Top) is Toposolid top && doc.GetElement(state.Parcel) is PropertyLine parcel &&
-                (changed.Contains(top.Id) || changed.Contains(parcel.Id)) && doc.GetElement(state.Sheet) is ViewSheet sheet)
+                doc.GetElement(state.Sheet) is ViewSheet sheet)
+            {
+                bool parcelChanged = changed.Contains(parcel.Id) || changed.Contains(parcel.SketchId) ||
+                    doc.GetElement(parcel.SketchId) is Sketch sketch && sketch.GetAllElements().Any(changed.Contains);
+                if (!parcelChanged && !changed.Contains(top.Id)) continue;
                 SiteDrawing.Refresh(doc, top, parcel, sheet, surface, state);
+                foreach (var id in state.ReviewNotes ?? [])
+                    if (doc.GetElement(id) is TextNote note && (parcelChanged || note.Text.StartsWith("SLOPE", StringComparison.Ordinal)))
+                        note.Text = "MODEL EDITED   |   Recheck source before use";
+            }
         }
     }
 }
 
 internal sealed record SiteState(string Top, string Parcel, string Sheet, string PlanPort, string IsoPort,
-    double Datum, LengthUnit Unit, string Vertical, int Retained, string[] Ink, string? IndexLines = null, string[]? Badges = null, string? Relief = null)
+    double Datum, LengthUnit Unit, string Vertical, int Retained, string[] Ink, string? IndexLines = null, string[]? Badges = null, string? Relief = null, string[]? ReviewNotes = null)
 {
     internal const string Key = "SolidGround.SiteBands.1";
 }

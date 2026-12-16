@@ -527,3 +527,67 @@ were byte-identical to those from the previous drawing revision. Terrain
 moves, individual point edits and property moves succeeded. Two drawings
 retained the same two sketch warnings each. The steep inset still shows
 more face contrast than the graphic reference.
+
+## Companion site analysis sheets
+
+Verified against installed Revit 2027 RevitAPI.xml before implementation.
+ViewDrafting.Create with ViewFamily.Drafting, View.Scale, FilledRegion.Create,
+ViewSheet.Create, Document.LoadFamily, Viewport.Create and SetBoxCenter,
+TextElement.Text, TextNote.Create and NewDetailCurve supply native drafting,
+sheet placement and source review flags. RevitAPIUI.xml confirms both
+TaskDialogCommandLinkId.CommandLink4 and TaskDialogResult.CommandLink4.
+
+The completion dialog offers a local drawing set and a separate opt-in
+action that sends the projected outline to FEMA. Both save Site.rvt,
+the terrain PDF, numbered dimension and slope PDFs and Site.analysis.json.
+The FEMA option adds a screening PDF. The new title block is built
+beside the existing template on first use. Its fixed graphics are family
+content. Drafting views hold editable regions and linework. Existing
+terrain sheets and older saved models keep their own layout.
+
+The analysis is a source snapshot. A terrain edit marks the slope note
+for review. A property edit flags all companion pages. Generate a new
+set from current inputs to replace the source analysis. PDF files are
+exports and do not change on their own.
+
+- Dimensions follow each original legal ring, including holes. Direction
+  changes above 12 degrees split annotation runs. This is a drafting
+  convention and does not identify legal corners. An endpoint-constrained
+  circle minimizes squared radial residuals. Test vertices and the closest
+  point of every chord against a 0.005 inch paper tolerance, require
+  consistent direction and compare chord headings with midpoint tangents
+  within one degree. At least four chords support an estimated arc label.
+  Shorter bends retain their mapped length. Candidate radii, fit errors,
+  original local-foot vertices and bearings are in the analysis export.
+  Use the run key to distinguish C (estimated arc), R (mapped run) and
+  S (straight). Source polygons supply no recorded arc definitions.
+- Slopes use the weighted 3 by 3 Horn derivative on the original source
+  grid, in consistent horizontal and vertical units. Any missing neighbor
+  leaves that area unsupported. Clip horizontal cell footprints to the
+  parcel. Bands break at 5, 10, 20 and 35 percent for display only.
+  Arrows show local downhill direction. They do not predict drainage
+  through culverts, across missing cells or outside the parcel.
+- Map areas use the selected foot definition before display rounding.
+  Revit display rings use a 0.01 ft lattice and are split where Revit
+  rejects a point contact. Calculations and the model retain original
+  coordinates. Analysis coordinates are relative to the terrain frame.
+
+The Revit 2027 SDK also documents UpdaterRegistry.AddTrigger,
+Element.GetChangeTypeAny, ElementMulticlassFilter, PropertyLine.SketchId
+and Sketch.GetAllElements. A property move was missed by the geometry
+trigger alone. Observe the parcel and its sketch, restricting the refresh
+to changes belonging to the saved parcel.
+### Revit 2027.4 evidence
+
+A local noncommercial probe exercised drawing creation and the installed
+updater on six disposable models. All 26 PDF sheets rendered identically
+before save and after reopen. Terrain triangle exports matched the prior
+drawing set byte for byte. The same two models retained two pre-existing
+warnings each. Terrain and parcel edit checks flagged the source-derived
+sheets for review. A separate parcel-only move confirmed the sketch trigger.
+
+Every source segment was accounted for. The 26-segment example produced
+five keys. Independent grade areas agreed within 0.001 square foot per
+class and the mixed-zone overlay agreed within 0.01 square foot per zone.
+Four final screenings returned zones, one returned no mapped coverage and
+one remained unavailable on retry. Neither unknown result implies low risk.

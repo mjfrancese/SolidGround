@@ -14,6 +14,7 @@ internal sealed class TerrainCut
     private readonly List<XYZ> edgePoints = [];
     private readonly Dictionary<(double X, double Y), double> heights = [];
     private readonly double plane;
+    internal ElevationGrid Source { get; }
     internal int StationCount => heights.Count;
     private readonly double retainedMinimum;
     internal double Plane => plane;
@@ -33,6 +34,7 @@ internal sealed class TerrainCut
     internal TerrainCut(IList<CurveLoop> loops, ElevationGrid source, LocalCoordinateFrame frame, double minimum,
         IList<XYZ> points, double shortCurveTolerance)
     {
+        Source = source;
         var unit = RevitUnitConversion.ToForgeTypeId(frame.OutputUnit);
         var horizontal = frame.ProjectedHorizontalReference.Unit.LinearUnit!.Value;
         double pitch = RevitUnitConversion.ToInternal(Math.Min(source.CellSizeX, source.CellSizeY), horizontal);

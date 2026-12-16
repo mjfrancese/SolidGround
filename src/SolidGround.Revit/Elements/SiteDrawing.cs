@@ -10,7 +10,7 @@ using Application = Autodesk.Revit.ApplicationServices.Application;
 namespace SolidGround.Revit.Elements;
 
 /// <summary>Creates a separate, local-coordinate site document. Never modifies the source project.</summary>
-internal static class SiteDrawing
+internal static partial class SiteDrawing
 {
     internal sealed record Result(ViewSheet Sheet, Toposolid Terrain, PropertyLine Property, int Scale,
         int IsoScale, double Interval, int Labels, double Width, double Height, double IsoWidth, double IsoHeight,
@@ -103,10 +103,10 @@ internal static class SiteDrawing
     }
 
     internal const string TitleBlockName = "SolidGround - Terrain 17 x 11";
-    internal static void BuildTitleBlock(Application app, string path)
+    internal static void BuildTitleBlock(Application app, string path, bool analysis = false)
     {
         var template = Path.Combine(app.FamilyTemplatePath, "English-Imperial", "Titleblocks", "B - 17 x 11.rft");
-        BuildBadge(app, Path.Combine(Path.GetDirectoryName(path)!, BadgeName + ".rfa"));
+        if (!analysis) BuildBadge(app, Path.Combine(Path.GetDirectoryName(path)!, BadgeName + ".rfa"));
         var doc = app.NewFamilyDocument(template);
         try
         {
@@ -149,27 +149,30 @@ internal static class SiteDrawing
             doc.GetElement(secondary).get_Parameter(BuiltInParameter.TEXT_BACKGROUND).Set(1);
             var accent = Style("SG - Accent", .11, true);
             doc.GetElement(accent).get_Parameter(BuiltInParameter.LINE_COLOR).Set(204 + 71 * 256 + 30 * 65536);
-            ink.Note(.64, 10.23, "Existing terrain", white);
-            ink.Note(4.13, 10.20, "SOLIDGROUND   |   SITE FORM", secondary);
+            if (!analysis) ink.Note(.64, 10.23, "Existing terrain", white);
+            ink.Note(analysis ? 7 : 4.13, 10.20, "SOLIDGROUND   |   SITE FORM", secondary);
             ink.Block(.36, 9.82, 16.28, .82, green);
             ink.Rule(.36, .36, 16.64, .36, frame);
             ink.Rule(.36, .36, .36, 9.82, frame);
             ink.Rule(16.64, .36, 16.64, 9.82, frame);
             ink.Rule(.36, 1.02, 16.64, 1.02, frame);
             ink.Rule(11.46, 1.02, 11.46, 9.82, frame);
-            foreach (double y in new[] { 6.05, 4.88, 3.12, 2.09 }) ink.Rule(11.77, y, 16.33, y, divider);
-            ink.Note(.64, 9.46, "01   |   ELEVATION PLAN", bold);
-            ink.Note(11.77, 9.46, "02   |   LANDFORM", bold);
-            ink.Note(16.33, 9.46, "NTS", bold, right: true);
-            ink.Note(11.77, 5.75, "TRACT AREA", bold);
-            ink.Note(14.52, 5.75, "RELIEF", bold);
-            ink.Rule(11.80, 2.81, 12.24, 2.81, boundary);
-            ink.Rule(14.21, 2.81, 14.65, 2.81, frame);
-            ink.Rule(11.80, 2.41, 12.24, 2.41, minor);
-            ink.Note(12.35, 2.81, "Tract boundary", bold);
-            ink.Note(14.76, 2.81, "Index contour", bold);
-            ink.Note(12.35, 2.41, "Minor contour");
-            ink.Note(14.21, 2.41, "High and low spots", bold);
+            if (!analysis)
+            {
+                foreach (double y in new[] { 6.05, 4.88, 3.12, 2.09 }) ink.Rule(11.77, y, 16.33, y, divider);
+                ink.Note(.64, 9.46, "01   |   ELEVATION PLAN", bold);
+                ink.Note(11.77, 9.46, "02   |   LANDFORM", bold);
+                ink.Note(16.33, 9.46, "NTS", bold, right: true);
+                ink.Note(11.77, 5.75, "TRACT AREA", bold);
+                ink.Note(14.52, 5.75, "RELIEF", bold);
+                ink.Rule(11.80, 2.81, 12.24, 2.81, boundary);
+                ink.Rule(14.21, 2.81, 14.65, 2.81, frame);
+                ink.Rule(11.80, 2.41, 12.24, 2.41, minor);
+                ink.Note(12.35, 2.81, "Tract boundary", bold);
+                ink.Note(14.76, 2.81, "Index contour", bold);
+                ink.Note(12.35, 2.41, "Minor contour");
+                ink.Note(14.21, 2.41, "High and low spots", bold);
+            }
             ink.Note(16.33, .69, "SITE REVIEW ONLY   |   NOT A SURVEY", accent, right: true);
             var north = Style("SG - North", .18, true);
             doc.GetElement(north).get_Parameter(BuiltInParameter.LINE_COLOR).Set(19 + 62 * 256 + 61 * 65536);
@@ -181,7 +184,7 @@ internal static class SiteDrawing
 
             var fm = doc.FamilyManager;
             if (fm.CurrentType == null) fm.NewType("ANSI B");
-            for (int n = 1; n <= 8; n++)
+            for (int n = 1; !analysis && n <= 8; n++)
             {
                 var visible = fm.AddParameter($"SG Bands {n}", GroupTypeId.Graphics, SpecTypeId.Boolean.YesNo, true);
                 fm.Set(visible, n == 6 ? 1 : 0);
@@ -313,17 +316,20 @@ internal static class SiteDrawing
 
     internal static IReadOnlyList<string> Share(Application app, TerrainExportPayload payload, TerrainIdentity identity,
         IList<CurveLoop> profiles, IList<CurveLoop> legal, IList<XYZ> points, int? threshold, string directory,
-        bool hasMissingData, TerrainCut cut)
+        bool hasMissingData, TerrainCut cut, LocalBoundary boundary, bool flood)
     {
         Directory.CreateDirectory(directory);
         bool useTemplate = File.Exists(TemplatePath);
+        EnsureAnalysisFamily(app);
         var doc = NewDrawing(app, useTemplate ? TemplatePath : null);
         try
         {
             var result = Create(doc, payload, identity, profiles, legal, points, threshold, "SG-01",
-                payload.Provenance.Source.SourceName, hasMissingData, cut, useTemplate);
+                payload.Provenance.Source.SourceName, hasMissingData, cut, useTemplate, boundary, flood, directory);
             doc.SaveAs(Path.Combine(directory, "Site.rvt"), new SaveAsOptions { Compact = true });
             Export(doc, result.Sheet, directory, "Site");
+            foreach (var companion in Collect<ViewSheet>(doc).Where(s => s.SheetNumber.StartsWith("SG-01-", StringComparison.Ordinal)))
+                Export(doc, companion, directory, companion.SheetNumber);
             return result.Warnings;
         }
         finally { doc.Close(false); }
@@ -352,8 +358,9 @@ internal static class SiteDrawing
 
     internal static Result Create(Document doc, TerrainExportPayload payload, TerrainIdentity identity,
         IList<CurveLoop> profiles, IList<CurveLoop> legal, IList<XYZ> points, int? threshold, string number, string source,
-        bool hasMissingData, TerrainCut cut, bool useTemplate = false)
+        bool hasMissingData, TerrainCut cut, bool useTemplate = false, LocalBoundary? boundary = null, bool flood = false, string? directory = null)
     {
+        var analysis = boundary == null ? null : Analyze(boundary, payload.Provenance.LocalFrame, cut.Source, flood, directory);
         using var tx = new Transaction(doc, "Compose native site sheet");
         var failures = new ToposolidCreationFailureLog();
         tx.SetFailureHandlingOptions(tx.GetFailureHandlingOptions().SetFailuresPreprocessor(
@@ -442,7 +449,8 @@ internal static class SiteDrawing
             else if (surface.CanBeHidden(view)) view.HideElements([surface.Id, indexLines.Id, relief.Id]);
         }
         var state = new SiteState(top.UniqueId, parcel.UniqueId, sheet.UniqueId, planPort.UniqueId, isoPort.UniqueId,
-            datum, unit, frame.VerticalReference.Datum.ToString(), points.Count, [], indexLines.UniqueId, Relief: relief.UniqueId);
+            datum, unit, frame.VerticalReference.Datum.ToString(), points.Count, [], indexLines.UniqueId, Relief: relief.UniqueId,
+            ReviewNotes: analysis == null ? null : DrawAnalysis(doc, analysis, number, source));
         var result = Refresh(doc, top, parcel, sheet, surface, state);
         StartingViewSettings.GetStartingViewSettings(doc).ViewId = sheet.Id;
         if (tx.Commit() != TransactionStatus.Committed || failures.HasBlockingFailure)
