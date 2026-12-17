@@ -20,7 +20,7 @@ is the held-out comparison split (same as nationalReport).
 | 9 | Exchange + thin rim | exchange kept; thin rim withdrawn | 763b9f2; live Revit rim fix |
 | 10 | Batched refine on a plain triangle raster (speed) | done | 300x300 14.7 -> 11.8 s; field 1,430 -> 1,262 ms; accuracy unchanged |
 | 11 | Live Revit 2027 check of the new points | done | shipped path: 1,600-pt p95 28.90 -> 17.06 cm; rim cells kept; see below |
-| 12 | Grid heights at every outline vertex | already shipped | `TerrainCut` (f56f048) sets every parcel outline station from the grid; the first probe skipped it |
+| 12 | Grid heights at every outline vertex | done | parcels already had `TerrainCut` (f56f048); box, radius and whole-grid runs now use it too: 10 of 200 live runs better, none worse |
 
 ## Trial notes
 
@@ -112,7 +112,7 @@ replacement is possible but would duplicate a shared accuracy component for spee
 The first probe (artifacts/field/Probe.cs) skipped `TerrainCut`, which the shipped parcel path uses to set
 every outline station from the grid. On that probe Revit extrapolated outline heights and the pilot found
 parcel 002 at 11.25 m; that led to 8e50318 (every grid-edge and missing-data rim cell stays, thin rim gone).
-The corrected probe (artifacts/field/CutProbe.cs) builds each parcel the shipped way. 1,600 points, max over
+The corrected probe (artifacts/field/Probe.cs, now with `TerrainCut`; a `bare` flag file rebuilds the old way) builds each parcel the shipped way. 1,600 points, max over
 every valid cell, median / p95 / parcels over 0.5 m: before the climb 7.43 / 28.90 cm / 5 (edge6, 503
 parcels); b59b47d 4.98 / 19.23 / 3 (203, 505, 511); 8e50318 4.66 / 17.06 / 2 (505, 511). At 15,000 points
 p95 is 0.02 cm. So 8e50318 is kept on the shipped path's own evidence: 216 parcels better, 118 worse (worst

@@ -44,6 +44,11 @@ if (args is ["survey"] or ["candidates"])
     SurveyArchive.Run(args[0] == "candidates");
     return;
 }
+if (args is ["aoi", var aoiFirst, var aoiLast])
+{
+    await AoiStudy.Run(int.Parse(aoiFirst, CultureInfo.InvariantCulture), int.Parse(aoiLast, CultureInfo.InvariantCulture));
+    return;
+}
 if (args is ["field", var first, var last])
 {
     await FieldStudy.Run(int.Parse(first, CultureInfo.InvariantCulture), int.Parse(last, CultureInfo.InvariantCulture));

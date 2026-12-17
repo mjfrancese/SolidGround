@@ -183,7 +183,9 @@ We compared these approaches in disposable Revit 2027 models.
   Some stations still fell to the sketch plane.
 - Editing the native sketch vertices after creation kept the interior samples
   and controlled the cut directly. This is the parcel path in both the working
-  model and the independent sheet document.
+  model and the independent sheet document. Since 2026-12-17 bounding-box,
+  radius and whole-grid runs use it too: without it Revit extrapolated their
+  outline heights from the nearest points.
 
 ### Construction
 

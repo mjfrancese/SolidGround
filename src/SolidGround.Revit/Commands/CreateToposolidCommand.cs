@@ -901,12 +901,14 @@ public sealed class CreateToposolidCommand : IExternalCommand
 
         try
         {
-            if (isParcelAoi) cut = new TerrainCut(profiles, sourceGrid, outcome.Payload.Provenance.LocalFrame,
+            // Every area of interest gets the cut: Revit adds the outline's own vertices and would otherwise
+            // extrapolate their heights from the nearest points, so each outline station takes a grid height.
+            cut = new TerrainCut(profiles, sourceGrid, outcome.Payload.Provenance.LocalFrame,
                 constantZInternal, points, context.ShortCurveToleranceInternal);
             toposolid = ToposolidCreationService.Create(
-                document, cut?.Profiles ?? profiles, points, context.ToposolidType.Id, context.Level.Id, ToposolidCreationService.DefaultStrategy);
+                document, cut.Profiles, points, context.ToposolidType.Id, context.Level.Id, ToposolidCreationService.DefaultStrategy);
 
-            cut?.Shape(toposolid);
+            cut.Shape(toposolid);
 
             // PropertyLine creation is gated to parcel areas of interest only (owner decision 3, 2026-09-26):
             // propertyLineProfiles is non-null here exactly when isParcelAoi (Stage 4 only ever constructs it
@@ -994,7 +996,7 @@ public sealed class CreateToposolidCommand : IExternalCommand
             }
 
             draft = BuildPlacementDraft(
-                context, outcome, revitUnit, cut?.Plane ?? constantZInternal, toposolid, propertyLine, sharedCoordinatesWritten,
+                context, outcome, revitUnit, cut.Plane, toposolid, propertyLine, sharedCoordinatesWritten,
                 exportDocumentFileName, exportPointsFileName);
 
             double coverageFloor = outcome.Payload.Provenance.SimplificationRequest.CoverageFloorFraction
@@ -1123,12 +1125,9 @@ public sealed class CreateToposolidCommand : IExternalCommand
 
         PlacementBoundaryPlaneElevationRecord boundaryPlaneElevation = new(
             constantZInternal,
-            propertyLine is null ? "minimumRetainedSampleElevation" : "minimumRetainedOrCutElevation",
+            "minimumRetainedOrCutElevation",
             context.Level.ProjectElevation,
-            propertyLine is not null ? "Horizontal sketch at the minimum retained or source-supported cut height. Native perimeter offsets follow the source grid." :
-            "Every boundary CurveLoop vertex shares this one internal-unit Z, the minimum of the retained terrain " +
-            "samples' own local elevation (not the resolved Level's Elevation, recorded here only for reference); " +
-            "terrain shape comes entirely from the points array.");
+            "Horizontal sketch at the minimum retained or source-supported cut height. Native perimeter offsets follow the source grid.");
 
         OrphanSnapshot midTransaction = OrphanCheck.Capture(context.Document);
         PlacementRevitCoordinatesRecord revitCoordinates = new(

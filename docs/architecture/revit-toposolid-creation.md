@@ -918,9 +918,9 @@ serializer.
   },
   "boundaryPlaneElevation": {
     "constantZInternal": 0.33,
-    "source": "minimumRetainedSampleElevation",
+    "source": "minimumRetainedOrCutElevation",
     "levelElevationInternal": 0.0,
-    "note": "Every boundary CurveLoop vertex shares this one internal-unit Z, the minimum of the retained terrain samples' own local elevation (not the resolved Level's Elevation, recorded here only for reference); terrain shape comes entirely from the points array."
+    "note": "Horizontal sketch at the minimum retained or source-supported cut height. Native perimeter offsets follow the source grid."
   },
   "revitCoordinates": {
     "internalOriginIsZero": true,

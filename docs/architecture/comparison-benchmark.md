@@ -452,6 +452,15 @@ Keeping the rim cells lowered the maximum on 216 parcels and raised it by more t
 The two parcels still over 0.5 m are 505, over 0.5 m before the climb too, and 511,
 whose rim needs more than 1,600 points.
 
+Bounding-box, radius and whole-grid runs did not use `TerrainCut` before 2026-12-17, so
+Revit guessed their outline heights from the nearest points; now every run uses it.
+Each of the first 100 field rasters was built at 1,600 points as a bounding box and as a
+radius run, each reaching 40% of the raster's shorter side from its center, both ways.
+All 400 builds passed Revit's vertex verification. With grid heights on the outline the
+maximum fell on 10 of the 200 runs (by at most 0.7 cm, raster 039 box) and rose on none.
+The median maximum stayed 3.33 cm for boxes and 2.19 cm for radius runs, and the 95th
+percentile 14.02 cm and 11.47 cm.
+
 Offline, the fix costs a little of the climb's gain. Field median maximum at 1,600 points
 is 3.65 cm (3.55 cm before the fix, 5.42 cm before the climb), the 95th percentile 15.98 cm
 (15.75, 25.60), and median RMS 1.06 cm (1.04, 1.09). Median run time is 1,013 ms (477 ms
