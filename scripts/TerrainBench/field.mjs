@@ -185,8 +185,9 @@ const template=fs.readFileSync('scripts/TerrainBench/field.html','utf8')
  .replace('/* SECTIONS */{}',()=>JSON.stringify(sections))
  .replace('/* EDGE DATA */',['imperial-index.js'].filter(file=>fs.existsSync(dir+file))
    .map(file=>"load('"+file+"');").join(''));
+const national=fs.existsSync(dir+'national.html')?'<a href="national.html">Nationwide survey windows</a>':'';
 const ground=fs.existsSync(dir+'ground.html')?'<a href="ground.html">Independent ground checks</a>':'';
 const benchmark=fs.existsSync(dir+'nativeanalysis/candidate.html')?
   '<a href="nativeanalysis/candidate.html">Source-preserving slope trials and PDFs</a>':'';
-write(dir+'dashboard.html',template.replace('<!-- SLOPE TRIAL -->',[ground,benchmark].filter(Boolean).join(' &nbsp; | &nbsp; ')).replace('/* DRAWING */',()=>fs.readFileSync('scripts/TerrainBench/drawing.js','utf8')));
+write(dir+'dashboard.html',template.replace('<!-- SLOPE TRIAL -->',[national,ground,benchmark].filter(Boolean).join(' &nbsp; | &nbsp; ')).replace('/* DRAWING */',()=>fs.readFileSync('scripts/TerrainBench/drawing.js','utf8')));
 console.log(rows.length,'attempted,',rows.filter(r=>r.native).length,'native,',rows.filter(r=>r.standardNative).length,'standard native,',rows.filter(r=>r.context).length,'context');

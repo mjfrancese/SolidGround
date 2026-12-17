@@ -29,3 +29,38 @@ not evaluate an exported triangle at the observation. A missing corner prevents 
 score. Closely spaced observations share terrain information. Survey uncertainty,
 geoid differences, land cover and elapsed time limit the interpretation. Do not
 extrapolate a confidence interval from the matched properties to the portfolio.
+
+## Nationwide survey-first collection
+
+Run from the repository root. Keep all inputs and generated data local. The
+survey ZIP and its accompanying Sources CSV go in artifacts/ground. The
+state grouping uses [PublicaMundi state outlines](https://raw.githubusercontent.com/PublicaMundi/MappingAPI/master/data/geojson/us-states.json)
+saved there as states.json. These approximate outlines only group results.
+The local acquisition scripts use proj4 2.19.10 in artifacts/ground for
+coordinate projection and geotiff 2.1.3 in artifacts/field for window reads.
+Both are JavaScript research tools. Neither ships with the add-in.
+
+```powershell
+dotnet run --project scripts/TerrainBench -c Release --no-restore -- candidates
+node scripts/TerrainBench/nationalFetch.mjs
+node scripts/TerrainBench/nationalDates.mjs
+dotnet run --project scripts/TerrainBench -c Release --no-build -- national
+node scripts/TerrainBench/nationalReport.mjs
+node scripts/TerrainBench/field.mjs
+```
+
+The two acquisition scripts contact USGS. The remaining steps are offline.
+Retain national/*.json and windows.json to reproduce the exact captured
+tiles and failed attempts. The first pass targets five samples per state
+and cover group. Thirty groups in deterministic order get one more slot.
+The 0.05 degree cell limit spreads observations. This is a stratified
+benchmark with no population weights. Project ID modulo five separates
+the comparison set. This is a retrospective split, not a blind trial.
+
+Optional national-review.json maps survey project numbers to short
+reference-review reasons. The report keeps every result and shows a
+second summary excluding all readings from flagged projects. The local
+review flags cover possible feet versus meter inconsistencies and a
+common vertical offset. No height is adjusted. Project dates and tile
+metadata describe collection periods, not observed change at a point.
+Archive records may overlap earlier studies. Do not pool sample counts.

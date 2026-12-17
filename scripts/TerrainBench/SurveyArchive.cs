@@ -13,7 +13,7 @@ internal static class SurveyArchive
     // belong only to the pinned archive. No general FileGDB support implied.
     private sealed record Check(double Lon, double Lat, double Z, int Project, string Cover, int Row, int End);
 
-    internal static void Run()
+    internal static void Run(bool export)
     {
         const string stem = "Checkpoints_3DEP_2004_2025";
         using var stream = File.OpenRead($"artifacts/ground/{stem}.zip");
@@ -30,6 +30,7 @@ internal static class SurveyArchive
         }
         var b = Read("le");
         var offsets = Read("lx");
+        var candidates = new List<object>();
         var tree = new STRtree<Check>();
         for (int row = 0; row < BitConverter.ToInt32(offsets, 8); row++)
         {
@@ -59,9 +60,16 @@ internal static class SurveyArchive
             int coverLength = (int)Varint();
             string cover = System.Text.Encoding.UTF8.GetString(b, i, coverLength);
             var p = new Check(lon, lat, BitConverter.ToDouble(b, end - 12), BitConverter.ToInt32(b, end - 4), cover, row + 1, end);
+            if (export && cover is "VVA" or "NVA")
+                candidates.Add(new { lon, lat, z = p.Z, project = p.Project, cover, id = p.Row });
             tree.Insert(new Envelope(lon, lon, lat, lat), p);
         }
         if (tree.Count != 145299) throw new InvalidDataException("Incomplete survey archive.");
+        if (export)
+        {
+            File.WriteAllText("artifacts/ground/candidates.json", JsonSerializer.Serialize(candidates));
+            return;
+        }
         // Original QC table from the project's report. The two additional
         // observations have a different geoid basis from the consolidated file.
         const string supplement = "artifacts/ground/original044.dbf";
