@@ -19,6 +19,11 @@ using SolidGround.Core.Transformations;
 using SolidGround.Core.Units;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+if (args is ["survey"])
+{
+    SurveyArchive.Run();
+    return;
+}
 if (args is ["field", var first, var last])
 {
     await FieldStudy.Run(int.Parse(first, CultureInfo.InvariantCulture), int.Parse(last, CultureInfo.InvariantCulture));

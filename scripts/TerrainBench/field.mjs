@@ -4,12 +4,16 @@ import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {sheetIssues} from './nativeProof.mjs';
+import {surveyComparison,sample} from './propertySurvey.mjs';
 import {replay} from './groundReplay.mjs';
 import {projectEvidence,reviewStops} from './confidence.mjs';
 const checkpoints=fs.existsSync('artifacts/ground/observed.json')&&fs.existsSync('artifacts/ground/additional.json')&&['ground-live','ground-more'].every(run=>fs.existsSync('artifacts/field/nativeanalysis/'+run+'/readback.jsonl'))?replay():[];
 const dir='artifacts/field/', site=dir+'site/', out=dir+'results/';
 const read=p=>fs.existsSync(p)?JSON.parse(fs.readFileSync(p)):null;
 const write=(path,text)=>{fs.writeFileSync(path+'.tmp',text);fs.renameSync(path+'.tmp',path)};
+const archive=read('artifacts/ground/inside.json');
+const surveyDates=read('artifacts/ground/survey-dates.json');
+const marks=read('artifacts/ground/marks.json')?.results;
 const controls=read('artifacts/control/control-tracts-extended.json')?.selected||[];
 const grades=read('artifacts/control/grade-all.json')||read('artifacts/control/grade.json')||[];
 const sheets=['datasheets','datasheets-extended'].flatMap(name=>read('artifacts/control/'+name+'.json')||[]);
@@ -38,14 +42,6 @@ function nativeSheets(code){
  }));
 }
 fs.mkdirSync(dir+'data',{recursive:true});
-function sample(a,x,y,w,h){
- const i=Math.floor(x),j=Math.floor(y);
- if(i<0||j<0||i+1>=w||j+1>=h)return null;
- const k=i+j*w,z=[a[k],a[k+1],a[k+w],a[k+w+1]];
- if(z.some(v=>v==null))return null;
- const u=x-i,v=y-j;
- return (1-v)*((1-u)*z[0]+u*z[1])+v*((1-u)*z[2]+u*z[3]);
-}
 function control(input,source,model,standard){
  const tract=controls.find(a=>a.id===input.id);
  const raw=tract?.marks[0];
@@ -82,10 +78,19 @@ for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
  row.image=fs.existsSync('artifacts/imagery/registration/'+file)&&fs.existsSync('artifacts/imagery/'+code+'.jpg');
  const c=read('artifacts/context/'+file);
  row.context=c?.inputSha===input.sha?context(c):null;
+ const screening=archive?.[code];
+ if(screening&&screening.hash!==createHash('sha256').update(raw).digest('hex').toUpperCase())throw Error('Stale survey search '+code);
+ const dates=surveyDates?.[code];
+ row.surveyYears=dates&&dates.tile===input.source.url?[...new Set([dates.begin.slice(0,4),dates.end.slice(0,4)])].join(' to '):null;
+ row.markCount=marks?.find(m=>m.tract===file&&m.epsg===input.epsg)?.marksInside?.length;
+ row.survey=screening?[]:null;
  row.evidence=projectEvidence(input,checkpoints);
  row.published=input.source.published;
  row.method=(input.source.method||'USGS 3DEP image service').replace('1 m DEM','3.28 ft grid DEM');
- if(s.error){row.control=control(input,[],null);rows.push(row);continue}
+ if(s.error){
+   if(screening)row.survey=screening.matches.map(m=>surveyComparison(input,m,[]));
+   row.control=control(input,[],null);rows.push(row);continue
+ }
  if(createHash('sha256').update(raw).digest('hex').toUpperCase()!==s.inputHash)throw Error('Changed input '+code);
  const primary=read(out+file);
  const err=out+code+'.error',warnings=out+code+'.warnings';
@@ -94,6 +99,7 @@ for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
  row.views=['plan','iso'].every(k=>fs.existsSync(out+code+'/'+k+'.png'));
  const standardResult=read(out+code+'s.json');
  row.control=control(input,source,primary?.heights,standardResult?.heights);
+ if(screening)row.survey=screening.matches.map(m=>surveyComparison(input,m,source,primary?.heights,standardResult?.heights));
  const secondary=out+code+'s';
  row.standardFailure=fs.existsSync(secondary+'.error')?fs.readFileSync(secondary+'.error','utf8').trim():null;
  row.standardWarnings=fs.existsSync(secondary+'.warnings')?fs.readFileSync(secondary+'.warnings','utf8').trim().split(/\r?\n/):[];
