@@ -1,3 +1,4 @@
+import {sourceTrials} from './sourceTrials.mjs';
 ﻿import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {elevationAt,groundStats} from './ground.mjs';
@@ -44,7 +45,7 @@ for(const [name,filter] of Object.entries({
  summaries.push(summary);
  console.log(name,list.length,...['source','uniform','reduced','full','uniformAdded','reducedAdded'].map(k=>summary[k].p95.toFixed(3)));
 }
-const data={rows,summaries,declines};
+const data={rows,summaries,declines,tests:sourceTrials(rows,root)};
 console.log('dated',rows.filter(r=>r.dates).length,'states',new Set(rows.map(r=>r.state)).size);
 fs.writeFileSync('artifacts/field/national.html',fs.readFileSync('scripts/TerrainBench/national.html','utf8')
  .replace('/* DATA */',()=>JSON.stringify(data).replaceAll('<','\\u003c')));

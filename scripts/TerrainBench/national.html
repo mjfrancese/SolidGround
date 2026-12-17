@@ -17,19 +17,33 @@ p,small{color:#48655e}select,input{font:inherit;color:inherit;background:white;b
 <p>Sites were ordered by a deterministic hash and spread across geographic cells, survey projects, cover and approximate state boundaries before measuring differences. Counts vary by data availability. Every fifth survey project by numeric ID modulo five forms a separate comparison group. Sites from one project stay together. Exact project name matches help compare acquisition context. Different names can refer to related work.</p>
 <p id="declines"></p>
 <p>Sources · <a href="https://doi.org/10.5066/P13NOW9E">USGS 3DEP survey checkpoints v2</a> · USGS The National Map one-meter DEM · <a href="https://github.com/PublicaMundi/MappingAPI/blob/master/data/geojson/us-states.json">PublicaMundi state outlines</a>. State groupings are approximate. This sample cannot establish national accuracy or current grade.</p></details></section>
+<section id="trials" hidden><h2>Source comparisons at the same survey points</h2>
+<p>Absolute differences in inches. Each row uses only sites with both readings. A win means a smaller absolute difference from the survey. The project match uses an earlier or alternate USGS tile with the survey project name. Its collection date may be less useful for current conditions.</p>
+<div class="scroll"><table><thead><tr><th>Method</th><th>Group</th><th>Wins</th><th>DEM median</th><th>Trial median</th><th>DEM 95th</th><th>Trial 95th</th><th>Trial worst</th></tr></thead><tbody id="paired"></tbody></table></div>
+<p>USGS <a href="https://registry.opendata.aws/usgs-lidar/">classified lidar</a> · Class 2 points within about 16 ft. Nearest point, inverse distance squared and a weighted local plane use up to 12 neighbors. These experimental comparisons assume meter heights. Vertical reference agreement is unconfirmed. The worst discrepancy remains included.</p>
+<h2>Reference checks</h2><p>Published survey heights are preserved. The local mean sea level values use a different height reference. The two original Known_Z values have disputed units and appear as recorded. No conversion or offset has been inferred from the terrain.</p>
+<div class="scroll"><table><thead><tr><th>Record</th><th>Archive ft</th><th>Original value</th><th>Position match</th><th>Evidence</th></tr></thead><tbody id="auditRows"></tbody></table></div></section>
 <section><h2>Explore individual observations</h2>
 <select id="state" aria-label="State"><option value="">All states and D.C.</option></select>
 <select id="cover" aria-label="Ground cover"><option value="">Both covers</option><option value="NVA">Open</option><option value="VVA">Vegetated</option></select>
-<select id="group" aria-label="Project group"><option value="">All projects</option><option value="same">Same project name</option><option value="other">Different names</option><option value="hold">Separate projects</option><option value="review">Reference questions</option></select>
+<select id="group" aria-label="Project group"><option value="">All projects</option><option value="same">Same project name</option><option value="other">Different names</option><option value="hold">Separate projects</option><option value="review">Reference questions</option><option value="alt">Alternate tiles</option><option value="cloud">Lidar comparisons</option></select>
 <input id="search" placeholder="Record or project" aria-label="Record or project"><p id="count"></p>
-<div class="scroll"><table><thead><tr><th>Record</th><th>State</th><th>Cover</th><th>DEM</th><th>Uniform</th><th>Terrain</th><th>Full</th><th>Survey project</th><th>DEM years</th><th>Project names</th></tr></thead><tbody id="sites"></tbody></table></div></section>
+<div class="scroll"><table><thead><tr><th>Record</th><th>State</th><th>Cover</th><th>DEM</th><th>Uniform</th><th>Terrain</th><th>Full</th><th>Alternate DEM</th><th>Ground fit</th><th>Survey project</th><th>DEM years</th><th>Project names</th></tr></thead><tbody id="sites"></tbody></table></div></section>
 <script>
-const {rows,summaries,declines}=/* DATA */;
+const {rows,summaries,declines,tests}=/* DATA */;
 const $=id=>document.getElementById(id),fmt=n=>n.toFixed(2);
 function line(parent,items){
  const tr=document.createElement('tr');
  for(const item of items){const cell=document.createElement('td');cell.append(item);tr.append(cell)}
  $(parent).append(tr)
+}
+if(tests){
+ $('trials').hidden=false;
+ for(const {key,group,baseline:b,trial:t,better} of tests)line('paired',[{alternate:'Survey project tile',nearest:'Nearest ground point',weighted:'Distance weighted',plane:'Local plane'}[key],group,better+' of '+t.count,...[b.median,t.median,b.p95,t.p95,t.worst].map(fmt)]);
+ for(const r of rows.filter(r=>r.audit)){
+ const a=r.audit,local=a.basis.includes('local mean');
+ line('auditRows',[r.id,(r.survey*3937/1200).toFixed(3),local?(a.raw*3937/1200).toFixed(3)+' ft':a.raw.toFixed(3),a.distance<1?fmt(a.distance/.0254)+' in':'Unmatched',a.basis])
+ }
 }
 const states=[...new Set(rows.map(r=>r.state))].sort();
 $('total').textContent=rows.length+' windows · '+states.filter(s=>s!=='District of Columbia').length+' states'+(states.includes('District of Columbia')?' and D.C.':'')+' · '+new Set(rows.map(r=>r.project)).size+' survey projects';
@@ -39,13 +53,13 @@ $('declines').textContent='Unscored attempts · '+Object.entries(declines).map((
 $('audit').textContent='All observations retained. '+rows.filter(r=>r.review).length+' readings fall in projects with unresolved unit or vertical reference questions. The largest absolute DEM difference is '+fmt(summaries[0].source.worst/12)+' ft. Treat these records as unresolved.';
 function show(){
  const selected=rows.filter(r=>(!$('state').value||$('state').value===r.state)&&(!$('cover').value||$('cover').value===r.cover)&&
- ({same:r.matched,other:!r.matched,hold:r.hold,review:!!r.review,'':true})[$('group').value]&&(r.id+' '+r.collection+' '+r.tile).toLowerCase().includes($('search').value.toLowerCase())).sort((a,b)=>Math.abs(b.full)-Math.abs(a.full));
+ ({same:r.matched,other:!r.matched,hold:r.hold,review:!!r.review,alt:r.alternate!=null,cloud:!!r.cloud,'':true})[$('group').value]&&(r.id+' '+r.collection+' '+r.tile).toLowerCase().includes($('search').value.toLowerCase())).sort((a,b)=>Math.abs(b.full)-Math.abs(a.full));
  $('count').textContent=selected.length+' sites · Signed differences in inches, highest absolute full-model difference first. Positive is above survey.';
  $('sites').replaceChildren();
  for(const r of selected){
  const link=document.createElement('a');link.textContent=r.dates?r.dates.begin.slice(0,4)+'–'+r.dates.end.slice(0,4):'Unknown';link.title=r.tile;
  if(r.dates)link.href=r.dates.xml;
- line('sites',[r.id,r.state,r.cover==='NVA'?'Open':'Vegetated',...['source','uniform','reduced','full'].map(k=>fmt(r[k])),r.collection+' · '+r.date,link,r.review||(r.matched?'Same':'Different')]);
+ line('sites',[r.id,r.state,r.cover==='NVA'?'Open':'Vegetated',...['source','uniform','reduced','full'].map(k=>fmt(r[k])),r.alternate==null?'—':fmt(r.alternate),r.plane==null?'—':fmt(r.plane),r.collection+' · '+r.date,link,r.review||(r.matched?'Same':'Different')]);
  }
 }
 document.oninput=show;show();

@@ -64,3 +64,32 @@ review flags cover possible feet versus meter inconsistencies and a
 common vertical offset. No height is adjusted. Project dates and tile
 metadata describe collection periods, not observed change at a point.
 Archive records may overlap earlier studies. Do not pool sample counts.
+
+## Paired source trials
+
+The local study also uses laz-perf 0.0.7 in artifacts/ground. Its WebAssembly
+decoder reads compressed LAS point records outside Revit. No product dependency
+changes. From the repository root, run the following for fresh public data.
+
+```powershell
+node scripts/TerrainBench/sourceCapture.mjs tiles
+node scripts/TerrainBench/sourceCapture.mjs lidar
+node scripts/TerrainBench/nationalReport.mjs
+```
+
+The last command alone replays local alternates.json and returns/*.json.
+The optional reference-audit.json is keyed by survey record with the original
+numeric value (raw), source description (basis), and horizontal separation
+in meters (distance). A source-field reading without an original table match
+is labeled unmatched. The audit never replaces the archive height.
+
+The tile trial probes two USGS naming conventions in the survey project
+for the original tile. Unavailable, failed and incompatible lookups do not
+constitute proof of no alternative. Survey project matching is a retrospective
+test. The lidar trial uses [public USGS EPT data](https://registry.opendata.aws/usgs-lidar/).
+Project names and bounding boxes identify potential overlaps. One observation
+per project is selected by archive order, stratified by cover and project split.
+Horizontal distances approximate ground meters using local Web Mercator scale.
+Class 2 returns exclude withheld points. The tests assume meter Z and do not
+establish vertical datum equivalence. The grid and lidar can share an acquisition.
+Treat each comparison as paired against survey, never as new independent sites.
