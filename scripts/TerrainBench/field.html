@@ -56,18 +56,37 @@ a{color:#126756}summary{cursor:pointer}#note{flex:1;min-width:135px}#status{font
 #axisStudy .bands i{background:#e8e3da}
 #axisStudy .bands>div:last-child i{background:#bde5d5}
 @media(max-width:600px){#cutPair{grid-template-columns:1fr}}
+#confidence{margin:12px 0;border-top:4px solid #176859}
+#confidence[data-alert=true]{border-top-color:#bb571f}
+#confidence p{margin-top:5px}
+#confidence h3{font-size:17px}
+.checks{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;margin-top:12px}
+.checks>div{border-top:1px solid #dce4df;padding-top:9px}
+#inspect[hidden]{display:none}#focus{cursor:default;height:200px;margin-top:8px}
+@media(max-width:850px){.checks{grid-template-columns:1fr}}
 </style></head><body><main>
 <header><div><small>SOLIDGROUND &nbsp; / &nbsp; FIELD STUDY</small><h1>Property review</h1><small>U.S. survey feet · areas in square feet · differences in inches unless labeled ft</small></div><span id="status">Reading local measurements...</span></header><!-- SLOPE TRIAL -->
 <div class="cards" id="cards"></div>
 <section><div class="line"><h3>Baseline · worst elevation difference per property</h3><small id="paired"></small></div>
 <div id="quantiles"></div><p id="screen"></p><p id="addresses"></p></section>
-<nav><select id="filter" aria-label="Evidence"><option>All properties</option><option>Pilot 25</option><option>Survey marks</option><option>Coverage issues</option><option>Revit warnings</option><option>Missing data</option><option>Urban overlap</option><option>Water mapped</option><option>Buildings mapped</option><option>Review requested</option><option>Both Revit budgets</option><option>Native sheets flagged</option><option>Editable models</option></select>
+<nav><select id="filter" aria-label="Evidence"><option>All properties</option><option>Pilot 25</option><option>Survey marks</option><option>Coverage issues</option><option>Revit warnings</option><option>Missing data</option><option>Urban overlap</option><option>Water mapped</option><option>Buildings mapped</option><option>Review requested</option><option>Both Revit budgets</option><option>Native sheets flagged</option><option>Editable models</option><option>Surveyed source projects</option><option>Coverage needs review</option></select>
 <input type="search" id="search" placeholder="State or case number" aria-label="Find a case">
 <select id="sort" aria-label="Order"><option>Case order</option><option>Largest Revit error</option><option>Largest offline error</option><option>Steepest relief</option><option>Most gaps</option><option>Largest 15k Revit error</option></select>
 <button id="prev">Previous</button><button id="next">Next</button><button id="csv">Export CSV</button><span id="count"></span></nav>
 <div id="detail"><div class="line"><h2 id="title"></h2><span id="statusCase" class="pill"></span></div><p id="meta"></p>
 <nav id="examples" aria-label="Drawing examples"></nav>
 <div class="line"><h3>Native Revit sheets</h3><label>Point budget <select id="nativeCap"><option value="reduced">1,600 points</option><option value="standard">15,000 points</option></select></label></div>
+<section id="confidence">
+<div class="line"><h3 id="confidenceTitle"></h3><span class="pill">Current ground unverified</span></div>
+<p id="action"></p>
+<div class="checks"><div><b>01 &nbsp; Source coverage</b><div id="support"></div></div>
+<div><b>02 &nbsp; Revit agreement</b><div id="agreement"></div></div>
+<div><b>03 &nbsp; Survey evidence</b><div id="survey"></div></div></div>
+<div class="checks" id="inspect"><div><b>Inspect these areas</b><div id="areas"></div></div>
+<div><canvas id="focus" aria-label="Numbered review areas on the native difference map"></canvas></div>
+<div><b>How to read the map</b><p>Grid north up. Red is high, blue is low, gray is missing. Rings mark 10 ft around each review center. Rows and columns start at 1 in the upper left.</p>
+<p id="share"></p><p>Use field measurements for grading, drainage decisions and foundation elevations.</p></div></div>
+</section>
 <section id="axisStudy" hidden>
 <div class="line"><h3>Off-axis sketch warnings</h3><b id="axisProgress"></b></div>
 <div id="axisBars"></div>
@@ -160,7 +179,7 @@ function receive(data){
 }
 function filter(keep){
  const q=$('#search').value.trim().toUpperCase(),f=$('#filter').selectedIndex;
- rows=all.filter(r=>(r.state+' '+r.code).includes(q)&&[true,+r.code<=25,r.control,r.error||r.reduced?.gaps||r.native?.gaps||r.native?.unsupported||r.standardNative?.unsupported||r.failure||r.standardFailure,r.warnings?.length||r.standardWarnings?.length,r.missing||r.error,r.context?.urban>0,r.context?.scopes[0][1]>0,r.context?.scopes[0][2]>0,Object.values(review(r)).includes('Revise'),r.standardNative,nativeSummary(r)==='Flagged',edges[r.code+($('#nativeCap').value==='standard'?'s':'')]?.rvt][f]);
+ rows=all.filter(r=>(r.state+' '+r.code).includes(q)&&[true,+r.code<=25,r.control,r.error||r.reduced?.gaps||r.native?.gaps||r.native?.unsupported||r.standardNative?.unsupported||r.failure||r.standardFailure,r.warnings?.length||r.standardWarnings?.length,r.missing||r.error,r.context?.urban>0,r.context?.scopes[0][1]>0,r.context?.scopes[0][2]>0,Object.values(review(r)).includes('Revise'),r.standardNative,nativeSummary(r)==='Flagged',edges[r.code+($('#nativeCap').value==='standard'?'s':'')]?.rvt,r.evidence,coverageIssue(r,selected(r))][f]);
  const rank=r=>[-Number(r.code),r.native?.max,r.reduced?.max,r.relief,(r.reduced?.gaps||0)+(r.native?.gaps||0),r.standardNative?.max][$('#sort').selectedIndex]??-1;
  rows.sort((a,b)=>rank(b)-rank(a));$('#count').textContent=rows.length+' cases';
  $('tbody').innerHTML=rows.map((r,i)=>'<tr data-i="'+i+'"><td><button>'+r.code+' '+r.state+'</button></td><td>'+(r.context?.land||'-')+'</td><td>'+(r.points??'Declined')+'</td><td>'+inText(r.reduced?.max)+'</td><td>'+inText(r.native?.max)+'</td><td>'+inText(r.standard?.max)+'</td><td>'+inText(r.standardNative?.max)+'</td><td>'+(r.reduced?.gaps??'-')+'</td><td>'+(r.native?.gaps??'-')+'</td><td>'+((r.native?r.warnings.length:'-')+' / '+(r.standardNative?r.standardWarnings.length:'-'))+'</td><td>'+nativeSummary(r)+'</td><td>'+(r.control?.status||'-')+'</td><td>'+(review(r).draft||'Open')+'</td></tr>').join('');
@@ -175,10 +194,49 @@ function recoveryNote(note){
    .replaceAll('one-meter raster cell','3.28 ft raster cell');
 }
 function load(src){const s=document.createElement('script');s.src=src+'?'+Date.now();s.onload=s.onerror=()=>s.remove();document.head.append(s)}
+function coverageIssue(r,m){return !!(r.error||r.missing||!m?.measured||m.gaps||m.unsupported)}
+function confidence(r){
+ const m=selected(r),e=r.evidence,c=r.control,standard=$('#nativeCap').selectedIndex;
+ const cap=standard?'15,000':'1,600',warnings=standard?r.standardWarnings:r.warnings;
+ const coord=i=>'row '+(1+Math.floor(i/r.w))+', column '+(1+i%r.w);
+ const near=v=>v==null?'Unavailable':Math.abs(inches(v))<.001?'<0.001 in':inText(Math.abs(v))+' in';
+ const line=g=>g.count+' checks · 95th percentile '+near(g.p95)+' · worst '+near(g.worst);
+ const alert=coverageIssue(r,m);
+ $('#confidence').dataset.alert=alert;
+ $('#confidenceTitle').textContent='Property confidence · '+cap+' cap · '+(r.error?'Declined':!m?.measured?'Unmeasured':alert?'Check coverage':'All valid centers covered');
+ $('#action').textContent=r.error?'Obtain valid bare-earth data before modeling this property.':
+ !m?.measured?'Measure the native surface before assessing model agreement.':
+ alert?'Resolve missing or unsupported areas before using affected elevations.':
+ c?.source!=null?'Recheck the historical mark and current grade on site.':
+ 'Check critical elevations on site. Compare model differences with your project tolerance.';
+ para($('#support'),[r.error||[r.valid.toLocaleString('en-US')+' valid samples',r.missing+' missing'].join(' · '),
+   r.missing>0&&'Gray areas lack source elevations. Confirm with another source or a field check.',
+   r.lowPs>1&&'Coarser source metadata. Grid spacing overstates available detail.',
+   r.published&&'DEM published '+r.published+'. Publication may follow collection.',
+   c?.collection&&'Collected '+c.collection.map(v=>v.slice(0,4)).join(' to '),
+   r.context?.land&&'One land cover sample · '+r.context.land+'. Cover can vary across the property.']);
+ para($('#agreement'),[m?m.measured.toLocaleString('en-US')+' centers checked · '+m.gaps+' gaps · '+m.unsupported+' outside source support':'No native comparison.',
+   m?.unsupported>0&&'Check the orange markers on the native error map.',
+   m?.measured&&'Absolute difference from source · 95th percentile '+near(m.p95)+' · worst '+near(m.max)+' at '+coord(m.worst)+'.',
+   r.native?.measured&&r.standardNative?.measured&&'Worst at 1,600 points · '+near(r.native.max)+'. At 15,000 · '+near(r.standardNative.max)+'.',
+   warnings?.length&&warnings.length+' Revit warnings. See model details below.',
+   'Agreement at sampled centers cannot establish ground accuracy between them.']);
+ para($('#survey'),[e?'Source project · '+e.project.replaceAll('_',' '):'No matching survey project in this study.',
+   e&&(e.nearest==null?'Different coordinate zone. Distance unavailable.':e.inWindow+' checkpoints in the grid window. Nearest to grid center · '+fmt(feet(e.nearest),0)+' ft.'),
+   e&&'Project-wide absolute DEM differences from survey. These figures cannot predict this site’s error.',
+   e?.open&&'Open · '+line(e.open),e?.vegetated&&'Vegetated · '+line(e.vegetated),
+   c&&(c.source!=null?'Historical grade screen · DEM '+near(c.source)+(c.source<0?' below':' above')+' adjusted grade ('+(c.year||'year unknown')+').':'Historical mark excluded. See independent control below.')]);
+ $('#inspect').hidden=!m?.review;
+ if(m?.review){
+   para($('#areas'),m.review.stops.map(({i,peak,delta},k)=>(k+1)+' · Center '+coord(i)+'. Peak '+near(delta)+(delta<0?' below':' above')+' source at '+coord(peak)+'.'));
+   $('#share').textContent='Together these circles capture '+fmt(100*m.review.stages.at(-1),1)+'% of squared model differences of at least 0.001 in. Overlap counts once. This measures review coverage only.';
+ }
+}
 function pick(r){
  $('#detail').hidden=!r;if(!r)return;
  const changed=active.code!==r.code||active.digest!==r.digest;
  const redraw=changed||JSON.stringify(r.sheets)!==JSON.stringify(active.sheets)||!!r.standardNative!==!!active.standardNative||!!r.native!==!!active.native||r.views!==active.views;active=r;
+ confidence(r);
  showEdges();
  document.querySelectorAll('tr[data-i]').forEach(t=>t.classList.toggle('pick',rows[t.dataset.i]===r));
  for(const b of $('#examples').children)b.setAttribute('aria-pressed',String(b.dataset.code===r.code));
@@ -408,13 +466,14 @@ function updateSheet(){
  const link=$('#download');link.href=url;link.download='SG-'+active.code+'-'+cap+'-terrain.svg';link.hidden=false;
 }
 $('#drawingCap').onchange=updateSheet;
-$('#nativeCap').onchange=()=>{const code=active.code;active={};filter(code)};
+$('#nativeCap').onchange=()=>{$('#budget').selectedIndex=$('#nativeCap').selectedIndex;const code=active.code;active={};filter(code)};
 function selected(r){return $('#budget').selectedIndex?r?.standardNative:r?.native}
-$('#budget').onchange=()=>{pick(active);draw()};
+$('#budget').onchange=()=>{$('#nativeCap').selectedIndex=$('#budget').selectedIndex;$('#nativeCap').onchange()};
 function draw(){
  const r=active;if(!r.w)return;
  const {w,h}=r,limit=Math.max(.001,selected(r)?.max||0,r.reduced?.max||0);
- for(const k of ['aerial','source','map','native']){
+ for(const k of ['aerial','source','map','native','focus']){
+  if(k==='focus'&&$('#inspect').hidden)continue;
   const el=$('#'+k);el.width=el.clientWidth*2;el.height=el.clientHeight*2;
   const ctx=el.getContext('2d'),s=Math.min(el.width/w,el.height/h),x=(el.width-w*s)/2,y=(el.height-h*s)/2;
   function outline(){
@@ -428,7 +487,7 @@ function draw(){
   el.onpointermove=null;
   if(k==='aerial'){if(!photo)continue;ctx.drawImage(photo,x,y,w*s,h*s)}
   else {
-   const data=k==='native'?selected(grid):grid?.[k];if(!data)continue;outline();
+   const data=k==='native'||k==='focus'?selected(grid):grid?.[k];if(!data)continue;outline();
    ctx.fillStyle='white';ctx.fillRect(0,0,el.width,el.height);ctx.fillStyle='#9aaba8';ctx.fill('evenodd');
    for(let i=0;i<data.length;i++){
     if(grid.source[i]==null)continue;
@@ -441,6 +500,17 @@ function draw(){
   outline();
   ctx.strokeStyle='#142f29';ctx.lineWidth=k==='aerial'?7:2;ctx.stroke();
   if(k==='aerial'){ctx.strokeStyle='#ffda5b';ctx.lineWidth=4;ctx.stroke()}
+  if(k==='focus'){
+   for(const [n,{i}] of selected(r).review.stops.entries()){
+    const cx=x+(i%w+.5)*s,cy=y+(Math.floor(i/w)+.5)*s;
+    ctx.beginPath();ctx.arc(cx,cy,10*surveyFoot*s,0,2*Math.PI);
+    ctx.strokeStyle='#fff';ctx.lineWidth=6;ctx.stroke();ctx.strokeStyle='#17332e';ctx.lineWidth=3;ctx.stroke();
+    const bx=Math.max(14,Math.min(el.width-14,cx)),by=Math.max(14,Math.min(el.height-14,cy));
+    ctx.fillStyle='#17332e';ctx.beginPath();ctx.arc(bx,by,13,0,2*Math.PI);ctx.fill();
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 18px system-ui';ctx.fillStyle='white';ctx.fillText(n+1,bx,by);
+   }
+   continue;
+  }
   if(r.control){ctx.beginPath();ctx.arc(x+(r.control.x+.5)*s,y+(r.control.y+.5)*s,8,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle='#7133a6';ctx.lineWidth=5;ctx.stroke()}
   if(k==='native')for(const i of selected(r)?.outside||[]){
    ctx.beginPath();ctx.arc(x+(i%w+.5)*s,y+(Math.floor(i/w)+.5)*s,Math.max(9,s),0,Math.PI*2);
@@ -449,7 +519,7 @@ function draw(){
   if(k==='native'&&selected(r)?.worst!=null){const i=selected(r).worst,c=x+(i%w+.5)*s,b=y+(Math.floor(i/w)+.5)*s;ctx.beginPath();ctx.moveTo(c-11,b);ctx.lineTo(c+11,b);ctx.moveTo(c,b-11);ctx.lineTo(c,b+11);ctx.strokeStyle='#111';ctx.lineWidth=3;ctx.stroke()}
   el.onpointermove=e=>{if(!grid)return;const col=Math.floor((e.offsetX*2-x)/s),row=Math.floor((e.offsetY*2-y)/s),i=col+w*row;
   if(col<0||row<0||col>=w||row>=h)return;
-  $('#cursor').textContent='Row '+row+' / column '+col+' / '+(grid.source[i]==null?'No valid sample here':'Source '+fmt(feet(grid.source[i]),3)+' ft / offline '+inText(grid.map[i])+' in / Revit '+inText(selected(grid)?.[i])+' in')}
+  $('#cursor').textContent='Row '+(row+1)+' · column '+(col+1)+' / '+(grid.source[i]==null?'No valid sample here':'Source '+fmt(feet(grid.source[i]),3)+' ft / offline '+inText(grid.map[i])+' in / Revit '+inText(selected(grid)?.[i])+' in')}
  }
 }
 for(const e of document.querySelectorAll('figure'))e.onclick=event=>event.target.closest('select')?undefined:document.fullscreenElement?document.exitFullscreen():e.requestFullscreen();
@@ -460,7 +530,7 @@ $('#save').onclick=()=>{
  catch{$('#feedback').textContent='Browser storage unavailable. Copy the note before switching.'}
 };
 $('#csv').onclick=()=>{
- const records=rows.map(r=>({code:r.code,state:r.state,reviewedDrawingCap:review(r).drawingCap,areaSqFt:squareFeet(r.area),perimeterFt:feet(r.perimeter),minimumFt:feet(r.minimum),maximumFt:feet(r.maximum),priorCutWarnings:edges[r.code]?.axis.original,revisedWarnings:edges[r.code]?.axis.now,priorStandardCutWarnings:edges[r.code+'s']?.axis.original,revisedStandardWarnings:edges[r.code+'s']?.axis.now,reducedNativePassed:r.sheets?.reduced?.passed,reducedVisualReviewed:r.sheets?.reduced?.visual,reducedPdf:r.sheets?.reduced?.pdf,standardNativePassed:r.sheets?.standard?.passed,standardVisualReviewed:r.sheets?.standard?.visual,standardPdf:r.sheets?.standard?.pdf,valid:r.valid,missing:r.missing,points:r.points,edgeSamples:r.edgeCount,standardPoints:r.standardPoints,offlineMaxIn:inches(r.reduced?.max),offlineGaps:r.reduced?.gaps,standardMaxIn:inches(r.standard?.max),standardGaps:r.standard?.gaps,warnings:r.warnings?.length,standardWarnings:r.standardWarnings?.length,standardFailure:r.standardFailure,standardNativeMaxIn:inches(r.standardNative?.max),standardNativeBiasFt:feet(r.standardNative?.bias),standardNativeP95Ft:feet(r.standardNative?.p95),standardNativeRmsIn:inches(r.standardNative?.rms),standardNativeGaps:r.standardNative?.gaps,standardUnsupported:r.standardNative?.unsupported,nativeMaxIn:inches(r.native?.max),nativeBiasFt:feet(r.native?.bias),nativeP95Ft:feet(r.native?.p95),nativeRmsIn:inches(r.native?.rms),nativeGaps:r.native?.gaps,unsupported:r.native?.unsupported,areaDeltaSqFt:squareFeet(r.native?.areaDelta),standardAreaDeltaSqFt:squareFeet(r.standardNative?.areaDelta),control:r.control?.status,gradeYear:r.control?.year,sourceGradeDeltaIn:inches(r.control?.source),controlExclusions:r.control?.review?.reasons.join(" | "),standardGradeDeltaFt:feet(r.control?.standard),nativeGradeDeltaIn:inches(r.control?.native),error:r.error||r.failure,landCover:r.context?.land,...Object.fromEntries(fields.map(k=>[k,review(r)[k]]))}));
+ const records=rows.map(r=>({code:r.code,state:r.state,groundVerified:false,sourceProject:r.evidence?.project,nearestProjectCheckFt:feet(r.evidence?.nearest),openChecks:r.evidence?.open?.count,openP95In:inches(r.evidence?.open?.p95),vegetatedChecks:r.evidence?.vegetated?.count,vegetatedP95In:inches(r.evidence?.vegetated?.p95),reviewCap:$('#nativeCap').selectedIndex?15000:1600,coverageIssue:coverageIssue(r,selected(r)),reviewCenters:selected(r)?.review?.stops.map(({i})=>[Math.floor(i/r.w)+1,i%r.w+1].join(',')).join(' | '),reviewedDrawingCap:review(r).drawingCap,areaSqFt:squareFeet(r.area),perimeterFt:feet(r.perimeter),minimumFt:feet(r.minimum),maximumFt:feet(r.maximum),priorCutWarnings:edges[r.code]?.axis.original,revisedWarnings:edges[r.code]?.axis.now,priorStandardCutWarnings:edges[r.code+'s']?.axis.original,revisedStandardWarnings:edges[r.code+'s']?.axis.now,reducedNativePassed:r.sheets?.reduced?.passed,reducedVisualReviewed:r.sheets?.reduced?.visual,reducedPdf:r.sheets?.reduced?.pdf,standardNativePassed:r.sheets?.standard?.passed,standardVisualReviewed:r.sheets?.standard?.visual,standardPdf:r.sheets?.standard?.pdf,valid:r.valid,missing:r.missing,points:r.points,edgeSamples:r.edgeCount,standardPoints:r.standardPoints,offlineMaxIn:inches(r.reduced?.max),offlineGaps:r.reduced?.gaps,standardMaxIn:inches(r.standard?.max),standardGaps:r.standard?.gaps,warnings:r.warnings?.length,standardWarnings:r.standardWarnings?.length,standardFailure:r.standardFailure,standardNativeMaxIn:inches(r.standardNative?.max),standardNativeBiasFt:feet(r.standardNative?.bias),standardNativeP95Ft:feet(r.standardNative?.p95),standardNativeRmsIn:inches(r.standardNative?.rms),standardNativeGaps:r.standardNative?.gaps,standardUnsupported:r.standardNative?.unsupported,nativeMaxIn:inches(r.native?.max),nativeBiasFt:feet(r.native?.bias),nativeP95Ft:feet(r.native?.p95),nativeRmsIn:inches(r.native?.rms),nativeGaps:r.native?.gaps,unsupported:r.native?.unsupported,areaDeltaSqFt:squareFeet(r.native?.areaDelta),standardAreaDeltaSqFt:squareFeet(r.standardNative?.areaDelta),control:r.control?.status,gradeYear:r.control?.year,sourceGradeDeltaIn:inches(r.control?.source),controlExclusions:r.control?.review?.reasons.join(" | "),standardGradeDeltaFt:feet(r.control?.standard),nativeGradeDeltaIn:inches(r.control?.native),error:r.error||r.failure,landCover:r.context?.land,...Object.fromEntries(fields.map(k=>[k,review(r)[k]]))}));
  if(!records.length)return;
  const csv=[Object.keys(records[0]),...records.map(Object.values)].map(line=>line.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
  const a=document.createElement('a');a.download='property-review.csv';a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.click();URL.revokeObjectURL(a.href)

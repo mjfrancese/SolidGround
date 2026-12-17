@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {sheetIssues} from './nativeProof.mjs';
+import {replay} from './groundReplay.mjs';
+import {projectEvidence,reviewStops} from './confidence.mjs';
+const checkpoints=fs.existsSync('artifacts/ground/observed.json')&&fs.existsSync('artifacts/ground/additional.json')&&['ground-live','ground-more'].every(run=>fs.existsSync('artifacts/field/nativeanalysis/'+run+'/readback.jsonl'))?replay():[];
 const dir='artifacts/field/', site=dir+'site/', out=dir+'results/';
 const read=p=>fs.existsSync(p)?JSON.parse(fs.readFileSync(p)):null;
 const write=(path,text)=>{fs.writeFileSync(path+'.tmp',text);fs.renameSync(path+'.tmp',path)};
@@ -79,6 +82,8 @@ for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
  row.image=fs.existsSync('artifacts/imagery/registration/'+file)&&fs.existsSync('artifacts/imagery/'+code+'.jpg');
  const c=read('artifacts/context/'+file);
  row.context=c?.inputSha===input.sha?context(c):null;
+ row.evidence=projectEvidence(input,checkpoints);
+ row.published=input.source.published;
  row.method=(input.source.method||'USGS 3DEP image service').replace('1 m DEM','3.28 ft grid DEM');
  if(s.error){row.control=control(input,[],null);rows.push(row);continue}
  if(createHash('sha256').update(raw).digest('hex').toUpperCase()!==s.inputHash)throw Error('Changed input '+code);
@@ -117,6 +122,7 @@ for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
    if(key==='native')native=residuals;
    else standardNative=residuals;
    const stats=row[key]={...residualSummary(residuals),outside,measured,gaps,unsupported,max,worst,rms:measured?Math.sqrt(squares/measured):null,areaDelta:r.area-s.area};
+   stats.review=reviewStops(residuals,input.w);
    const sheet=row.sheets?.[key==='native'?'reduced':'standard'];
    if(sheet){
      const base=dir+sheet.pdf.slice(0,-4);
