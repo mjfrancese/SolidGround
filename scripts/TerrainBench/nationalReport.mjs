@@ -1,3 +1,4 @@
+import {referenceStatus,chooseSource,compareChoices} from './selection.mjs';
 import {sourceTrials} from './sourceTrials.mjs';
 ﻿import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -45,7 +46,19 @@ for(const [name,filter] of Object.entries({
  summaries.push(summary);
  console.log(name,list.length,...['source','uniform','reduced','full','uniformAdded','reducedAdded'].map(k=>summary[k].p95.toFixed(3)));
 }
-const data={rows,summaries,declines,tests:sourceTrials(rows,root)};
+const tests=sourceTrials(rows,root);
+const alternatives=new Map((fs.existsSync(root+'alternates.json')?read('alternates.json'):[]).map(a=>[a.id,a]));
+for(const r of rows){
+ const p=archive.get(r.id),alt=alternatives.get(r.id);
+ r.reference={unit:p.unit,geoid:p.geoid,epsg:p.verticalEpsg,original:p.originalHeight};
+ r.alternateDates=windows[alt?.url];
+ const issue=referenceStatus(p,r.dates,r.review);
+ r.choice=chooseSource(r.date,r.dates,r.alternateDates,issue||(alt&&!r.alternateDates?'Missing alternate metadata':null));
+}
+const choices=compareChoices(rows);
+const data={rows,summaries,declines,tests,choices};
+console.log(JSON.stringify(choices.map(c=>[c.mode,c.group,c.count,c.changed,c.wins,c.losses,c.chosen.median,c.chosen.p95])));
+console.log(rows.filter(r=>r.choice.latest==='Review').length,'reference reviews');
 console.log('dated',rows.filter(r=>r.dates).length,'states',new Set(rows.map(r=>r.state)).size);
 fs.writeFileSync('artifacts/field/national.html',fs.readFileSync('scripts/TerrainBench/national.html','utf8')
  .replace('/* DATA */',()=>JSON.stringify(data).replaceAll('<','\\u003c')));

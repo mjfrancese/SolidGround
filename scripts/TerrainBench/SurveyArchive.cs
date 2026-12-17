@@ -61,7 +61,27 @@ internal static class SurveyArchive
             string cover = System.Text.Encoding.UTF8.GetString(b, i, coverLength);
             var p = new Check(lon, lat, BitConverter.ToDouble(b, end - 12), BitConverter.ToInt32(b, end - 4), cover, row + 1, end);
             if (export && cover is "VVA" or "NVA")
-                candidates.Add(new { lon, lat, z = p.Z, project = p.Project, cover, id = p.Row });
+            {
+                // In this pinned archive the three reference strings are length-prefixed
+                // ASCII. Read backwards from the fixed numeric fields after the units.
+                int cursor = end - 36;
+                string ReferenceField()
+                {
+                    int stop = cursor;
+                    while (b[cursor - 1] is >= 32 and < 127) cursor--;
+                    int size = stop - cursor;
+                    if (b[--cursor] != size) throw new InvalidDataException("Unexpected survey units.");
+                    return System.Text.Encoding.ASCII.GetString(b, cursor + 1, size);
+                }
+                var unit = ReferenceField();
+                cursor -= 4;
+                int verticalEpsg = BitConverter.ToInt32(b, cursor);
+                _ = ReferenceField();
+                cursor -= 4;
+                var geoid = ReferenceField();
+                candidates.Add(new { lon, lat, z = p.Z, project = p.Project, cover, id = p.Row,
+                    unit, verticalEpsg, geoid, originalHeight = BitConverter.ToDouble(b, end - 20) });
+            }
             tree.Insert(new Envelope(lon, lon, lat, lat), p);
         }
         if (tree.Count != 145299) throw new InvalidDataException("Incomplete survey archive.");

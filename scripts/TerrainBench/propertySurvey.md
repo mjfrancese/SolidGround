@@ -93,3 +93,22 @@ Horizontal distances approximate ground meters using local Web Mercator scale.
 Class 2 returns exclude withheld points. The tests assume meter Z and do not
 establish vertical datum equivalence. The grid and lidar can share an acquisition.
 Treat each comparison as paired against survey, never as new independent sites.
+
+## Date-aware comparisons and vertical references
+
+Refresh candidates and nationalDates before nationalReport to populate original
+survey reference fields and both sets of tile metadata. The archive reader
+checks the pinned file layout. The unit belongs to the original survey height.
+The updated archive height is already in meters. The dashboard checks the
+original unit against its EPSG code and records the original geoid model.
+The USGS tile declaration establishes the published grid reference only.
+It cannot settle a conflicting individual record.
+
+The historical rule minimizes days from the survey project date to the
+collection interval. The latest rule switches only to a strictly later,
+nonoverlapping interval. Neither uses measured residuals. They apply only
+to the study, where both tiles have already passed the grid checks.
+A missing geoid, unresolved project conflict, unconfirmed elevation reference
+or incomplete alternative metadata sends the choice to review. Keep the
+unfiltered results visible. The supplied survey project date is a proxy
+for observation time. A historical comparison cannot validate current grade.
