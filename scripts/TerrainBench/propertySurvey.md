@@ -145,3 +145,48 @@ The independent replay checks every decision by pairwise interval comparisons,
 recalculates map peaks and percentiles, and resamples switched observations
 using grid-wide interpolation weights. The selector has no access to survey
 errors. It does not establish current ground truth.
+
+### Has land cover changed since collection?
+
+After the nationwide and present-day captures, run these from the repository root.
+
+```powershell
+node scripts/TerrainBench/coverCapture.mjs
+node scripts/TerrainBench/nationalReport.mjs
+node scripts/TerrainBench/checkPresent.mjs
+node --test scripts/TerrainBench/*.test.mjs
+```
+
+Only the first command reads the network. It resumes missing annual extracts
+in the ignored artifacts/ground/cover folder. The source is [10m Annual Land
+Use Land Cover (9-class)](https://registry.opendata.aws/io-lulc/) from
+Impact Observatory, Microsoft and Esri, derived from ESA Sentinel-2 imagery,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Accessed December
+2026. The registry description ends in 2024. The public bucket also returned
+2025 rasters with the same grid. The dashboard crops and recolors the data.
+
+Use land cover pixel centers inside each terrain window. For windows spanning
+a different UTM zone from their source tile, transform the footprint and each
+terrain sample center into the imagery zone. This is approximate registration
+around the same geographic point, with no survey-grade datum correction.
+Compare the first complete calendar year after the terrain collection ends
+(2017 at the earliest) with 2025. Exclude missing, snow and cloud labels.
+Mark cells newly classified as built or bare. Repeated labels must be
+consecutive, and clusters require a shared edge and the same final class.
+All signals remain available because requiring wider patches drops small sites.
+
+For the persistence experiment use a common 2017 baseline across all windows.
+Count only observations with a usable next-year label. The two-neighbor
+and three-neighbor rows require the center and each neighbor to repeat.
+The three-year row extends the center only. Earlier trials pool 2018-2023.
+The 2024 to 2025 replay is a temporal comparison on the same sites. It is
+neither an independent survey nor a blind estimate of future performance.
+
+For the separate terrain check use only full calendar years strictly between
+two nonoverlapping elevation acquisitions. Within each land cover footprint
+take the median absolute elevation difference in inches using the dashboard's
+hundredth-inch difference grid. Compare transitions with cells having the
+same usable class at both endpoints in the same window. Pooled summaries
+weight cells equally. Window counts give each site one vote. Changes in
+classification, processing and alignment can all produce differences.
+No screen result modifies terrain heights, source eligibility or survey scores.

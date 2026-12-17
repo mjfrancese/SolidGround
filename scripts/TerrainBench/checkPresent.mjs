@@ -4,7 +4,9 @@ import fs from 'node:fs';
 const root = 'artifacts/ground/';
 const read = (f) => JSON.parse(fs.readFileSync(root + f));
 const html = fs.readFileSync('artifacts/field/national.html', 'utf8');
-const { rows } = JSON.parse(html.match(/const \{rows,summaries,declines,tests,choices\}=(.*);/)[1]);
+const { rows } = JSON.parse(
+  html.match(/const \{rows,summaries,declines,tests,choices,coverStudy\}=(.*);/)[1],
+);
 const report = {};
 for (const r of rows) {
   const p = r.present,
@@ -31,6 +33,38 @@ for (const r of rows) {
       ? null
       : (winners[0]?.i ?? null);
   assert.equal(p.selected, expected, 'Selection ' + r.id);
+  if (p.cover?.compared) {
+    const g = read('cover/' + r.id + '.json');
+    const first = Math.max(2017, 1 + Number(raw.items[expected].meta.end.substring(0, 4)));
+    const usable = (v) => [1, 2, 4, 5, 7, 8, 11].includes(v);
+    const start = g.years[first],
+      end = g.years[2025];
+    assert.equal(first, p.cover.first);
+    assert.deepEqual(start, p.cover.initial);
+    assert.deepEqual(end, p.cover.final);
+    assert.equal(start.filter((v, i) => usable(v) && usable(end[i])).length, p.cover.compared);
+    const hits = end.flatMap((v, i) =>
+      usable(start[i]) && v !== start[i] && (v === 7 || v === 8) ? [i] : [],
+    );
+    assert.deepEqual(
+      p.cover.changes.map((c) => c.i),
+      hits,
+    );
+    const repeat = (i) => first < 2024 && g.years[2024]?.[i] === end[i];
+    for (const c of p.cover.changes) {
+      const i = c.i;
+      assert.equal(c.repeated, repeat(i));
+      assert.equal(
+        c.neighbors,
+        hits.filter(
+          (j) =>
+            repeat(j) &&
+            end[i] === end[j] &&
+            Math.abs((i % g.w) - (j % g.w)) + Math.abs(Math.floor(i / g.w) - Math.floor(j / g.w)) === 1,
+        ).length,
+      );
+    }
+  }
   if (p.comparison) {
     const { from, to, stats, peak } = p.comparison;
     const a = values(from),

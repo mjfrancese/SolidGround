@@ -1,4 +1,4 @@
-﻿<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SolidGround · Survey-first study</title>
 <style>
 body{margin:auto;max-width:1280px;padding:26px;background:#f3f4ee;color:#143c37;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
@@ -14,6 +14,13 @@ p,small{color:#48655e}select,input{font:inherit;color:inherit;background:white;b
 #present figure{margin:12px 0}
 #present small{display:block}
 @media(max-width:850px){#surface{grid-template-columns:1fr}#present figure{max-width:300px}}
+
+#coverPanel{border-top:1px solid #d3ded6;margin-top:16px}
+#coverMaps{display:flex;flex-wrap:wrap;gap:22px}
+#coverMaps canvas{width:165px;display:block;margin-top:6px}
+#coverMaps b{font-size:13px}
+#coverPanel[data-review=true] h3{color:#964314}
+#coverPanel summary{cursor:pointer}
 </style>
 <a href="dashboard.html">← Property review</a><h1>Survey-first terrain study</h1><div id="total"></div>
 <p>Each 213 ft square is centered within half a grid step of a USGS survey observation. These are test windows. No parcel boundary or live Revit surface is implied.</p>
@@ -23,8 +30,9 @@ p,small{color:#48655e}select,input{font:inherit;color:inherit;background:white;b
 <details><summary>How did later sources compare with historical surveys?</summary>
 <p>Only switches between two complete sources with nonoverlapping dates are scored. The survey project date is approximate. These differences cannot prove present-day accuracy.</p>
 <div class="scroll"><table><thead><tr><th>Survey timing</th><th>Sites</th><th>Better</th><th>Worse</th><th>Median before</th><th>Median after</th></tr></thead><tbody id="timing"></tbody></table></div></details>
+<p id="screenTotals"></p>
 <select id="scope" aria-label="Filter current terrain">
-<option value="all">All windows</option><option value="change">Changed source</option>
+<option value="all">All windows</option><option value="patch">Persistent patches</option><option value="cluster">Persistent adjacent changes</option><option value="signals">All mapped changes</option><option value="blind">Insufficient later imagery</option><option value="change">Changed source</option>
 <option value="compare">Compare surfaces</option><option value="partial">Partial tiles</option>
 <option value="overlap">Overlapping dates</option><option value="review">Needs review</option></select>
 <select id="window" aria-label="Survey window"></select>
@@ -32,6 +40,17 @@ p,small{color:#48655e}select,input{font:inherit;color:inherit;background:white;b
 <table><thead><tr><th>Source</th><th>Acquired</th><th>Published</th><th>Eligibility</th></tr></thead><tbody id="options"></tbody></table></div>
 <p id="prior"></p><p id="detail"></p></div>
 <figure id="difference"><canvas id="delta" width="65" height="65" aria-label="Signed terrain differences, north up"></canvas><small id="scale"></small></figure></div>
+<div id="coverPanel" hidden>
+<h3 id="coverTitle"></h3><p id="coverAction"></p><div id="coverMaps"></div>
+<small id="coverKey">North up · Red built area · Sand bare ground · Green trees · Pale green crops or range · Blue water or flooded vegetation · Gray other or unavailable. Black outlines mark changed cells on the final map.</small>
+<p id="coverRead"></p><p id="interval"></p>
+<details><summary>What the change screen can tell us</summary>
+<p>Each 32.8 ft cell is classified from Sentinel-2 imagery. We compare the first full year after collection, starting no earlier than 2017, with 2025. We look for a shift into built area or bare ground. A persistent cluster needs two edge-sharing cells with the same new class in both final years. A patch needs a changed cell with at least two such neighbors. A single cell or a recent transition stays visible for follow-up.</p>
+<p>Seasonal cover, imagery alignment and classification errors can mimic development. Narrow roads, grading under cover and changes before the baseline or after 2025 may be invisible. The maps cannot establish construction type or grade.</p>
+<div class="scroll"><table><thead><tr><th>Screen</th><th>Earlier next-year agreement</th><th>2025 agreement</th><th>Sites flagged in 2024</th></tr></thead><tbody id="persistence"></tbody></table></div>
+<p id="crosscheck"></p>
+<p>Source · <a href="https://registry.opendata.aws/io-lulc/">Impact Observatory, Microsoft and Esri annual land cover</a>, derived from ESA Sentinel-2, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Study extracts are cropped and recolored.</p>
+</details></div>
 <small>Only a complete, aligned 65 × 65 grid can replace a source. Candidate dates must support an unambiguous order. Collection dates can cover an entire project. Elevation differences may reflect measurement, processing or real change. Check current grade in the field.</small></section>
 <section><h2>Where differences enter · inches</h2>
 <p>95th percentile of absolute differences. The first four columns compare with survey. The last two isolate how much simplifying changes the full triangle surface at the same point.</p>
@@ -61,7 +80,7 @@ p,small{color:#48655e}select,input{font:inherit;color:inherit;background:white;b
 <input id="search" placeholder="Record or project" aria-label="Record or project"><p id="count"></p>
 <div class="scroll"><table><thead><tr><th>Record</th><th>State</th><th>Cover</th><th>Historical</th><th>Latest</th><th>Reason</th><th>Original reference</th><th>Alternate dates</th><th>DEM</th><th>Uniform</th><th>Terrain</th><th>Full</th><th>Alternate DEM</th><th>Ground fit</th><th>Survey project</th><th>DEM years</th><th>Project names</th></tr></thead><tbody id="sites"></tbody></table></div></section>
 <script>
-const {rows,summaries,declines,tests,choices}=/* DATA */;
+const {rows,summaries,declines,tests,choices,coverStudy}=/* DATA */;
 const $=id=>document.getElementById(id),fmt=n=>n.toFixed(2);
 function line(parent,items){
  const tr=document.createElement('tr');
@@ -104,10 +123,50 @@ if(rows.every(r=>r.present)){
  const count=fn=>rows.filter(r=>fn(r.present)).length;
  const changed=p=>p.selected!=null&&p.selected!==p.prior;
  const partial=p=>p.candidates.some(c=>c.missing>0);
- const filters={all:()=>true,change:changed,compare:p=>p.comparison,partial,overlap:p=>p.status==='Overlapping dates',review:p=>p.selected==null};
+ const patch=p=>p.cover?.status==='Persistent patch';
+ const cluster=p=>p.cover?.changes?.some(c=>c.repeated&&c.adjacent);
+ const signals=p=>p.cover?.changes?.length;
+ const blind=p=>p.selected!=null&&p.cover&&!p.cover.compared;
+ const filters={patch,cluster,signals,blind,all:()=>true,change:changed,compare:p=>p.comparison,partial,overlap:p=>p.status==='Overlapping dates',review:p=>p.selected==null};
  const total=rows.reduce((n,r)=>n+r.present.candidates.filter(c=>c.listed).length,0);
  $('overview').textContent=rows[0].present.asOf+' UTC · '+total+' tile listings across '+rows.length+' windows · '+count(p=>p.selected!=null)+' selections · '+count(filters.review)+' for review.';
  $('progress').textContent=count(changed)+' choices changed from the earlier two-tile rule. '+count(p=>p.gain>0)+' have a confirmed later collection. '+count(partial)+' sites have partial grids. '+count(filters.compare)+' have two complete sources to compare.';
+ if(coverStudy){
+  $('screenTotals').textContent=count(p=>p.cover.compared)+' windows with later maps · '+count(cluster)+' persistent clusters (including '+count(patch)+' larger patches) · '+(count(signals)-count(cluster))+' other signals · '+count(blind)+' without enough later imagery.';
+  const rate=r=>r.n?r.retained+' of '+r.n+' ('+fmt(100*r.retained/r.n)+'%)':'Unavailable';
+  coverStudy.development.forEach((a,i)=>{const b=coverStudy.validation[i];line('persistence',[a.name,rate(a),rate(b),b.sites])});
+  $('crosscheck').textContent='Agreement counts cell observations that retained the new label one year later. These trials compare against a common 2017 baseline across all windows. Earlier trials use 2018–2023. The 2024 signals are checked against 2025. These are repeated classifications, not independent field observations. '+coverStudy.intervals+' windows had annual maps strictly between elevation collections. '+(coverStudy.paired?coverStudy.paired+' contained both transition and unchanged cells. Their pooled median absolute terrain differences were '+fmt(coverStudy.signal.median)+' in and '+fmt(coverStudy.other.median)+' in respectively. Transition cells had a higher median in '+coverStudy.stronger+' of those '+coverStudy.paired+' windows. For persistent clusters alone, the median was higher in '+coverStudy.clusterHigher+' of '+coverStudy.clusters+' windows. These small samples do not support estimating height from land cover.':'');
+ }
+ function coverView(p){
+  const c=p.cover;
+  $('coverPanel').hidden=!c;
+  if(!c)return;
+  $('coverPanel').dataset.review=!!signals(p);
+  $('coverTitle').textContent='After terrain collection · '+c.status;
+  $('coverMaps').replaceChildren();$('coverKey').hidden=!c.compared;
+  $('coverRead').textContent='';
+  const a=c.interval;
+  $('interval').textContent=a?'Earlier check between terrain collections · '+a.first+' to '+a.last+' · Median absolute elevation difference in transition cells '+(a.signal==null?'unavailable':fmt(a.signal)+' in')+' · In unchanged cells '+(a.other==null?'unavailable':fmt(a.other)+' in'):'';
+  if(!c.compared){
+   $('coverAction').textContent=p.selected==null?'Resolve the terrain choice before comparing later imagery.':'Two usable later annual maps are unavailable. Current conditions remain unverified.';
+   return;
+  }
+  const built=c.changes.filter(v=>v.end===7).length;
+  $('coverAction').textContent=c.compared+' of '+c.total+' cell centers compared · '+built+' changed to built area · '+(c.changes.length-built)+' changed to bare ground. '+(cluster(p)?'Check current site plans or field elevations before relying on the mapped terrain here.':signals(p)?'Inspect the outlined cells against recent imagery.':'The selected classes show no transition here. Grade changes can still be present.');
+  const labels={1:'#5793be',2:'#327250',4:'#739ea8',5:'#9cc482',7:'#cd5543',8:'#edc176',11:'#c4d995'};
+  for(const [year,values] of [[c.first,c.initial],[c.last-1,c.previous],[c.last,c.final]]){
+   if(!values||c.first===c.last-1&&values===c.previous)continue;
+   const box=document.createElement('div'),title=document.createElement('b'),map=document.createElement('canvas');
+   title.textContent=year;map.width=40*c.w;map.height=40*c.h;
+   const ctx=map.getContext('2d');
+   values.forEach((v,i)=>{const x=i%c.w*40,y=Math.floor(i/c.w)*40;
+    ctx.fillStyle=labels[v]||'#ddd';ctx.fillRect(x,y,39,39);
+    if(year===c.last&&c.changes.some(a=>a.i===i)){ctx.strokeStyle='#121c21';ctx.lineWidth=4;ctx.strokeRect(x+3,y+3,33,33)}
+   });
+   box.append(title,map);$('coverMaps').append(box);
+  }
+  $('coverRead').textContent=c.changes.map(v=>'Row '+(Math.floor(v.i/c.w)+1)+', column '+(v.i%c.w+1)+' · '+(v.end===7?'Built':'Bare')+' since '+v.since).join(' | ');
+ }
  const checks=rows.map(r=>r.present.evaluation).filter(Boolean);
  for(const timing of ['All switches','After both','During newer','Before newer','Unknown']){
   const a=checks.filter(e=>timing==='All switches'||e.timing===timing);
@@ -122,7 +181,8 @@ if(rows.every(r=>r.present)){
   $('surface').style.display=r?'':'none';
   if(!r)return;
   const p=r.present,pick=p.candidates[p.selected],prior=p.candidates[p.prior],diff=p.comparison;
-  $('decision').textContent=pick?'Use '+name(pick)+' · '+p.status:'Review · '+p.status;
+  coverView(p);
+  $('decision').textContent=pick?(signals(p)?'Verify site · ':'Best available · ')+name(pick)+' · '+p.status:'Review · '+p.status;
   $('options').replaceChildren();
   for(const c of p.candidates){
    const a=document.createElement('a');a.textContent=(c.index+1)+' · '+name(c);
@@ -145,9 +205,9 @@ if(rows.every(r=>r.present)){
   $('scale').textContent='North up · Blue lower, red higher · Square-root scale ±'+fmt(limit)+' in.';
  }
  function list(){
-  const matches=rows.filter(r=>filters[$('scope').value](r.present)).sort((a,b)=>Number(changed(b.present))-Number(changed(a.present))||a.state.localeCompare(b.state));
+  const matches=rows.filter(r=>filters[$('scope').value](r.present)).sort((a,b)=>Number(patch(b.present))-Number(patch(a.present))||Number(!!cluster(b.present))-Number(!!cluster(a.present))||Number(changed(b.present))-Number(changed(a.present))||a.state.localeCompare(b.state));
   $('window').replaceChildren();
-  for(const r of matches)$('window').add(new Option(r.state+' · '+r.id+' · '+r.present.status,r.id));
+  for(const r of matches)$('window').add(new Option(r.state+' · '+r.id+' · '+(r.present.cover?.status||r.present.status),r.id));
   if(!matches.length)$('window').add(new Option('No windows in this group',''));
   inspect();
  }

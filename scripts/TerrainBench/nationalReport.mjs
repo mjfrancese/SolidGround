@@ -1,7 +1,8 @@
+import {screen,persistence,repeatTerrain} from './cover.mjs';
 import {assessWindow} from './present.mjs';
 import {referenceStatus,chooseSource,compareChoices} from './selection.mjs';
 import {sourceTrials} from './sourceTrials.mjs';
-﻿import fs from 'node:fs';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {elevationAt,groundStats} from './ground.mjs';
 import {sample} from './propertySurvey.mjs';
@@ -64,7 +65,30 @@ if(fs.existsSync(root+'present')){
  }
 }
 const choices=compareChoices(rows);
-const data={rows,summaries,declines,tests,choices};
+let coverStudy;
+if(fs.existsSync(root+'cover')&&rows.every(r=>r.present)){
+ const grids=[],pairs=[];
+ for(const r of rows){
+  const p=r.present,file='cover/'+r.id+'.json';
+  const g=fs.existsSync(root+file)?read(file):null;
+  p.cover=screen(g,p.candidates[p.selected]?.meta.end);
+  if(!g)continue;
+  if(g.id!==r.id)throw Error('Annual cover identity mismatch');
+  grids.push(g);
+  const pair=repeatTerrain(g,p);
+  if(pair){
+    pairs.push(pair);
+    p.cover.interval={first:pair.first,last:pair.last,signal:groundStats(pair.signal)?.median,other:groundStats(pair.other)?.median};
+
+  }
+ }
+ const paired=pairs.filter(p=>p.signal.length&&p.other.length);
+ const clusters=paired.filter(p=>p.cluster.length);
+ coverStudy={clusters:clusters.length,clusterHigher:clusters.filter(p=>groundStats(p.cluster).median>groundStats(p.other).median).length,count:grids.length,development:persistence(grids,2017,2023),validation:persistence(grids,2017,2024,2024),
+    stronger:paired.filter(p=>groundStats(p.signal).median>groundStats(p.other).median).length,intervals:pairs.length,paired:paired.length,signal:groundStats(paired.flatMap(p=>p.signal)),other:groundStats(paired.flatMap(p=>p.other))};
+ console.log(JSON.stringify(coverStudy));
+}
+const data={rows,summaries,declines,tests,choices,coverStudy};
 console.log(JSON.stringify(choices.map(c=>[c.mode,c.group,c.count,c.changed,c.wins,c.losses,c.chosen.median,c.chosen.p95])));
 console.log(rows.filter(r=>r.choice.latest==='Review').length,'reference reviews');
 console.log('dated',rows.filter(r=>r.dates).length,'states',new Set(rows.map(r=>r.state)).size);
