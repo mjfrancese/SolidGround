@@ -214,8 +214,16 @@ public sealed record SimplificationDiagnostics
     public int NoDataOrExcludedCellCount { get; }
     public int StructuralCandidateCount { get; }
     public int StructuralPointCount { get; }
-    /// <summary>Structural candidates dropped because the requested budget could not hold them all.</summary>
-    public int StructuralPointsOmittedForBudget => StructuralCandidateCount - StructuralPointCount;
+    /// <summary>
+    /// Structural candidates dropped because the requested budget could not hold them all. A budget truncation
+    /// retains structural points only. A greedy selection that leaves plain grid-edge cells out by choice also
+    /// retains other points, so it reports zero here even though <see cref="StructuralPointCount"/> is lower
+    /// than <see cref="StructuralCandidateCount"/>.
+    /// </summary>
+    public int StructuralPointsOmittedForBudget =>
+        CurvatureSelectedPointCount + CoverageFloorPointCount + UniformlySampledPointCount == 0
+            ? StructuralCandidateCount - StructuralPointCount
+            : 0;
     /// <summary>True when a structural (edge/hole-rim/boundary-rim) point had to be dropped to respect the budget.</summary>
     public bool StructuralBudgetShortfall => StructuralPointsOmittedForBudget > 0;
     public int CurvatureSelectedPointCount { get; }

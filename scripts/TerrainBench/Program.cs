@@ -24,6 +24,16 @@ if (args is ["national"])
     await NationalStudy.Run();
     return;
 }
+if (args is ["methods", var variantList, var budgetList])
+{
+    await MethodStudy.Run(variantList.Split(','), [.. budgetList.Split(',').Select(b => int.Parse(b, CultureInfo.InvariantCulture))]);
+    return;
+}
+if (args is ["timing", var size, var cap])
+{
+    await TimingStudy.Run(int.Parse(size, CultureInfo.InvariantCulture), int.Parse(cap, CultureInfo.InvariantCulture));
+    return;
+}
 if (args is ["survey"] or ["candidates"])
 {
     SurveyArchive.Run(args[0] == "candidates");

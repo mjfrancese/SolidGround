@@ -69,7 +69,9 @@ merely convenient.
 
 Pass 1 (structural, mandatory) retains every structural candidate unless `StructuralCandidateCount` exceeds
 `SimplificationRequest.PointBudget`, in which case it sorts by `(MissingNeighborCount desc, CurvatureMagnitude
-desc, Row asc, Column asc)` and truncates to the budget (see "Budget enforcement" below). Pass 2 (curvature-ranked
+desc, Row asc, Column asc)` and truncates to the budget (see "Budget enforcement" below). Refinement can later
+replace the whole selection with a lean greedy one that fixes only cells beside missing data and the grid corners
+(see "Greedy alternatives" below); `StructuralBudgetShortfall` stays false for that choice. Pass 2 (curvature-ranked
 interior fill) splits the remaining budget into a `curvatureAllotment` and a `coverageReserve` (`coverageReserve =
 floor(remainingBudget * coverageFloorFraction)`, default `GridTerrainSimplifier.DefaultCoverageFloorFraction =
 0.2`), then takes the top-`curvatureAllotment` non-structural candidates by `(CurvatureMagnitude desc, Row asc,
@@ -198,7 +200,37 @@ on ties. Recompute errors before each new batch. Stop when all slots are filled.
 These replacements count against the curvature allocation. Prefer fewer uncovered
 centers. At equal coverage accept a replacement only if neither maximum nor RMS rises.
 This comparison uses the offline triangulation. Revit can choose different triangles.
-See [measured results](comparison-benchmark.md#2026-12-15-terrain-review).
+See [measured results](comparison-benchmark.md#national-property-review-2026-12-15).
+
+### Greedy alternatives (December 2026)
+
+The same comparison now also considers six greedy-insertion selections of exactly the
+same size. Greedy insertion follows Garland and Heckbert's terrain method in batches.
+Each round rebuilds the Delaunay triangulation with the same builder the error analyzer
+uses. Every triangle offers its worst-fitting unused cell, and the worst 3% of the
+offers (at least one) are inserted. Ties go to the lowest row, then column. Rebuilding
+matters: grid points are often cocircular, and an incrementally maintained triangulation
+resolved those ties differently and scored worse.
+
+- Three alternatives keep every structural point and every coverage pick. They start
+  from the highest 25%, 50% or 75% of the curvature picks.
+- Three lean alternatives keep only the required rim: every valid cell beside a
+  NODATA or excluded cell, plus the valid grid corners. Plain grid-edge cells and
+  coverage picks return to the pool. Each starts from the sharpest 25%, 50% or 75%
+  of the remaining allocation in curvature order. Inserted grid-edge cells still count
+  as structural, so the structural count can fall below the structural candidate count.
+
+The batched reconstruction and all six greedy selections are built and scored in
+parallel. Order in the list, not thread timing, settles ties. The acceptance rule is
+unchanged: fewest uncovered centers first. At equal coverage an alternative must
+lower the maximum or RMS by more than a nanometer and raise neither by more than one.
+Among acceptable alternatives the lowest maximum wins, then the lowest RMS.
+
+Greedy insertion alone loses to the curvature ranking on maximum error, because the
+ranking keeps isolated spikes. Seeding with curvature picks keeps those spikes, and
+the per-site comparison keeps whichever selection fits best. On the 515 nationwide
+survey windows no window's maximum error rose. See
+[measured results](comparison-benchmark.md#greedy-alternatives-2026-12-17).
 
 ### Synthetic rolling slope (initial correction through 7dcb4c6)
 

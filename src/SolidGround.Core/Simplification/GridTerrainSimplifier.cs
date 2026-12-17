@@ -208,8 +208,9 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
 
                 if (curvatureAllotment > 1)
                 {
-                    curvatureSelected = Refine(grid, retainedStructural, coverageSelected, sortedByCurvature,
+                    Selection refined = Refine(grid, retainedStructural, coverageSelected, sortedByCurvature,
                         curvatureSelected, cancellationToken);
+                    (retainedStructural, coverageSelected, curvatureSelected) = (refined.Structural, refined.Coverage, refined.Interior);
                 }
             }
         }
@@ -235,52 +236,216 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
         return new SimplificationResult(candidates.Count, samples, request, diagnostics);
     }
 
-    // Preserve the boundary and spatial reserve. Compare the original selection with a
-    // reconstruction that spends part of the curvature allocation on measured residuals.
-    private static List<Candidate> Refine(ElevationGrid grid, List<Candidate> boundary,
+    /// <summary>One complete curvature-aware selection, split by the reason each point was kept.</summary>
+    private sealed record Selection(List<Candidate> Structural, List<Candidate> Coverage, List<Candidate> Interior)
+    {
+        public int Count => Structural.Count + Coverage.Count + Interior.Count;
+        public IEnumerable<Candidate> All => Structural.Concat(Coverage).Concat(Interior);
+    }
+
+    /// <summary>Shares of the curvature ranking that seed each greedy alternative, in percent.</summary>
+    private static readonly int[] GreedySeedPercentages = [25, 50, 75];
+
+    /// <summary>Share of the current per-triangle offers inserted in each greedy round, in percent.</summary>
+    private const int GreedyBatchPercent = 3;
+
+    // Compare the original selection with same-size alternatives on the offline triangulation:
+    // a batched reconstruction from measured residuals, greedy insertion that keeps the boundary
+    // and coverage picks, and lean greedy insertion that keeps only the rim around missing data
+    // and the grid corners. Prefer fewer uncovered centers. At equal coverage accept a replacement
+    // only when neither maximum nor RMS rises; then prefer the lowest maximum, then the lowest RMS.
+    private static Selection Refine(ElevationGrid grid, List<Candidate> structural,
         List<Candidate> coverage, List<Candidate> ranked, List<Candidate> original, CancellationToken token)
     {
-        TerrainErrorReport Score(List<Candidate> interior)
+        TerrainErrorReport Score(Selection selection)
         {
             token.ThrowIfCancellationRequested();
-            return TerrainErrorAnalyzer.Analyze(grid,
-                boundary.Concat(coverage).Concat(interior).Select(c => ToSample(grid, c)), grid.VerticalReference.Unit);
+            return TerrainErrorAnalyzer.Analyze(grid, selection.All.Select(c => ToSample(grid, c)), grid.VerticalReference.Unit);
         }
 
-        var baseline = Score(original);
-        if (baseline.MaximumAbsoluteResidual == 0 && baseline.UncoveredCellCount == 0) return original;
+        Selection start = new(structural, coverage, original);
+        var baseline = Score(start);
+        // Differences below a nanometer are floating-point noise, not a better surface.
+        const double tolerance = 1e-9;
+        if (baseline.MaximumAbsoluteResidual <= tolerance && baseline.UncoveredCellCount == 0) return start;
 
-        List<Candidate> refined = [.. original.Take(original.Count / 3)];
-        HashSet<Candidate> taken = [.. coverage, .. refined];
-        while (refined.Count < original.Count)
+        int total = start.Count;
+        List<Func<Selection>> builders = [() => new(structural, coverage, Batched())];
+        foreach (int share in GreedySeedPercentages)
         {
-            var seed = Score(refined);
-            int remaining = original.Count - refined.Count;
-            int batch = remaining <= 32 ? remaining : (remaining * 2 / 3);
-            double[,] error = new double[grid.RowCount, grid.ColumnCount];
-            foreach (var m in seed.Measurements) error[m.Row, m.Column] = Math.Abs(m.SignedResidual);
-            // Stable ordering preserves curvature priority on equal residuals.
-            // Separate additions in each batch. Adjacent errors often belong to the
-            // same triangle and may disappear when its highest-error cell is inserted.
-            var blocked = new bool[grid.RowCount, grid.ColumnCount];
-            foreach (Candidate c in ranked.Where(c => !taken.Contains(c)).OrderByDescending(c => error[c.Row, c.Column]))
+            builders.Add(() => GreedyInsertion(grid, structural, coverage, ranked,
+                [.. original.Take(original.Count * share / 100)], ranked, total, token));
+        }
+
+        // Lean alternatives free grid-edge cells and coverage picks for greedy placement. The rim
+        // around missing data and the valid grid corners stay fixed so triangles cannot bridge gaps.
+        List<Candidate> rim = [.. structural.Where(c => IsRequiredRim(grid, c))];
+        if (rim.Count >= 3 && rim.Count < structural.Count + coverage.Count)
+        {
+            List<Candidate> pool = [.. ranked, .. structural.Where(c => !IsRequiredRim(grid, c))];
+            foreach (int share in GreedySeedPercentages)
             {
-                if (blocked[c.Row, c.Column]) continue;
-                refined.Add(c);
-                taken.Add(c);
-                if (--batch == 0) break;
-                // Only nonstructural cells participate, so every neighbor is in bounds.
-                for (int row = c.Row - 1; row <= c.Row + 1; row++)
-                    for (int column = c.Column - 1; column <= c.Column + 1; column++)
-                        blocked[row, column] = true;
+                int seedCount = Math.Min((total - rim.Count) * share / 100, ranked.Count);
+                builders.Add(() => GreedyInsertion(grid, rim, [], pool, [.. ranked.Take(seedCount)], ranked, total, token));
             }
         }
 
-        var candidate = Score(refined);
-        if (candidate.UncoveredCellCount != baseline.UncoveredCellCount)
-            return candidate.UncoveredCellCount < baseline.UncoveredCellCount ? refined : original;
-        return candidate.MaximumAbsoluteResidual <= baseline.MaximumAbsoluteResidual
-            && candidate.RootMeanSquareResidual <= baseline.RootMeanSquareResidual ? refined : original;
+        // The alternatives are independent. Build and score them in parallel; the array keeps list order,
+        // so the choice below does not depend on thread timing.
+        var alternatives = new (Selection Selection, TerrainErrorReport Report)[builders.Count];
+        try
+        {
+            Parallel.For(0, builders.Count, new ParallelOptions { CancellationToken = token }, i =>
+            {
+                Selection selection = builders[i]();
+                alternatives[i] = (selection, Score(selection));
+            });
+        }
+        catch (AggregateException error) when (error.InnerExceptions.All(inner => inner is OperationCanceledException))
+        {
+            token.ThrowIfCancellationRequested();
+            throw;
+        }
+
+        int fewestGaps = alternatives.Min(a => a.Report.UncoveredCellCount);
+        if (fewestGaps < baseline.UncoveredCellCount)
+        {
+            return alternatives.Where(a => a.Report.UncoveredCellCount == fewestGaps)
+                .OrderBy(a => a.Report.MaximumAbsoluteResidual).ThenBy(a => a.Report.RootMeanSquareResidual).First().Selection;
+        }
+
+        return alternatives
+            .Where(a => a.Report.UncoveredCellCount == baseline.UncoveredCellCount
+                && a.Report.MaximumAbsoluteResidual <= baseline.MaximumAbsoluteResidual + tolerance
+                && a.Report.RootMeanSquareResidual <= baseline.RootMeanSquareResidual + tolerance
+                && (a.Report.MaximumAbsoluteResidual < baseline.MaximumAbsoluteResidual - tolerance
+                    || a.Report.RootMeanSquareResidual < baseline.RootMeanSquareResidual - tolerance))
+            .OrderBy(a => a.Report.MaximumAbsoluteResidual).ThenBy(a => a.Report.RootMeanSquareResidual)
+            .Select(a => a.Selection).FirstOrDefault() ?? start;
+
+        List<Candidate> Batched()
+        {
+            List<Candidate> refined = [.. original.Take(original.Count / 3)];
+            HashSet<Candidate> taken = [.. coverage, .. refined];
+            while (refined.Count < original.Count)
+            {
+                var seed = Score(new(structural, coverage, refined));
+                int remaining = original.Count - refined.Count;
+                int batch = remaining <= 32 ? remaining : (remaining * 2 / 3);
+                double[,] error = new double[grid.RowCount, grid.ColumnCount];
+                foreach (var m in seed.Measurements) error[m.Row, m.Column] = Math.Abs(m.SignedResidual);
+                // Stable ordering preserves curvature priority on equal residuals.
+                // Separate additions in each batch. Adjacent errors often belong to the
+                // same triangle and may disappear when its highest-error cell is inserted.
+                var blocked = new bool[grid.RowCount, grid.ColumnCount];
+                foreach (Candidate c in ranked.Where(c => !taken.Contains(c)).OrderByDescending(c => error[c.Row, c.Column]))
+                {
+                    if (blocked[c.Row, c.Column]) continue;
+                    refined.Add(c);
+                    taken.Add(c);
+                    if (--batch == 0) break;
+                    // Only nonstructural cells participate, so every neighbor is in bounds.
+                    for (int row = c.Row - 1; row <= c.Row + 1; row++)
+                        for (int column = c.Column - 1; column <= c.Column + 1; column++)
+                            blocked[row, column] = true;
+                }
+            }
+
+            return refined;
+        }
+    }
+
+    // A structural cell that must stay fixed in a lean alternative: it touches an in-grid
+    // NODATA or excluded cell, or it is a grid corner.
+    private static bool IsRequiredRim(ElevationGrid grid, Candidate c)
+    {
+        if ((c.Row == 0 || c.Row == grid.RowCount - 1) && (c.Column == 0 || c.Column == grid.ColumnCount - 1)) return true;
+        for (int r = Math.Max(0, c.Row - 1); r <= Math.Min(grid.RowCount - 1, c.Row + 1); r++)
+            for (int col = Math.Max(0, c.Column - 1); col <= Math.Min(grid.ColumnCount - 1, c.Column + 1); col++)
+                if (grid.GetElevation(r, col) is null) return true;
+        return false;
+    }
+
+    // Greedy insertion on the offline Delaunay triangulation. Each round finds the worst cell
+    // from the pool inside every triangle and inserts the worst 3% of those (at least one).
+    // Each round rebuilds the triangulation with the same builder the error analyzer uses:
+    // grid points are often cocircular, and an incrementally maintained triangulation can
+    // resolve those ties differently from the surface that is finally scored.
+    // Inserted grid-edge cells count as structural; others count as curvature-selected.
+    private static Selection GreedyInsertion(ElevationGrid grid, List<Candidate> fixedStructural, List<Candidate> fixedCoverage,
+        List<Candidate> pool, List<Candidate> seeds, List<Candidate> fallback, int total, CancellationToken token)
+    {
+        int rows = grid.RowCount, columns = grid.ColumnCount;
+        var eligible = new Candidate?[rows, columns];
+        foreach (Candidate c in pool) eligible[c.Row, c.Column] = c;
+        var taken = new bool[rows, columns];
+        List<Candidate> structural = [], interior = [];
+        var points = new List<(int Row, int Column)>(total);
+        void Take(Candidate c, List<Candidate> into)
+        {
+            taken[c.Row, c.Column] = true;
+            points.Add((c.Row, c.Column));
+            into.Add(c);
+        }
+        void Insert(Candidate c) => Take(c, c.MissingNeighborCount > 0 ? structural : interior);
+
+        foreach (Candidate c in fixedStructural) Take(c, structural);
+        List<Candidate> coverage = [];
+        foreach (Candidate c in fixedCoverage) Take(c, coverage);
+        foreach (Candidate c in seeds) Insert(c);
+
+        while (points.Count < total)
+        {
+            token.ThrowIfCancellationRequested();
+            var builder = new NetTopologySuite.Triangulate.DelaunayTriangulationBuilder();
+            builder.SetSites([.. points.Select(p => new NetTopologySuite.Geometries.Coordinate(p.Column, p.Row))]);
+            var worst = new Dictionary<(int Row, int Column), double>();
+            // Raw triangle coordinates avoid building a polygon per triangle on every round.
+            foreach (NetTopologySuite.Geometries.Coordinate[] v in builder.GetSubdivision().GetTriangleCoordinates(false))
+            {
+                (int R, int C) a = ((int)v[0].Y, (int)v[0].X), b = ((int)v[1].Y, (int)v[1].X), d = ((int)v[2].Y, (int)v[2].X);
+                double det = (double)(b.C - a.C) * (d.R - a.R) - (double)(d.C - a.C) * (b.R - a.R);
+                if (det == 0d) continue;
+                double za = grid.GetElevation(a.R, a.C)!.Value, zb = grid.GetElevation(b.R, b.C)!.Value, zd = grid.GetElevation(d.R, d.C)!.Value;
+                double largest = 0d;
+                (int Row, int Column) at = default;
+                for (int r = Math.Min(a.R, Math.Min(b.R, d.R)); r <= Math.Max(a.R, Math.Max(b.R, d.R)); r++)
+                {
+                    for (int col = Math.Min(a.C, Math.Min(b.C, d.C)); col <= Math.Max(a.C, Math.Max(b.C, d.C)); col++)
+                    {
+                        if (taken[r, col] || eligible[r, col] is not Candidate cell) continue;
+                        double wb = ((col - a.C) * (double)(d.R - a.R) - (d.C - a.C) * (double)(r - a.R)) / det;
+                        double wd = ((b.C - a.C) * (double)(r - a.R) - (col - a.C) * (double)(b.R - a.R)) / det;
+                        double wa = 1d - wb - wd;
+                        if (wa < -1e-12 || wb < -1e-12 || wd < -1e-12) continue;
+                        double error = Math.Abs(cell.Elevation - (wa * za + wb * zb + wd * zd));
+                        if (error > largest) { largest = error; at = (r, col); }
+                    }
+                }
+                if (largest > 0d && (!worst.TryGetValue(at, out double prior) || prior < largest)) worst[at] = largest;
+            }
+
+            int remaining = total - points.Count;
+            if (worst.Count == 0)
+            {
+                // Every reachable cell is reproduced exactly: finish in curvature order.
+                foreach (Candidate c in fallback.Concat(pool))
+                {
+                    if (remaining == 0) break;
+                    if (taken[c.Row, c.Column]) continue;
+                    Insert(c);
+                    remaining--;
+                }
+                break;
+            }
+
+            int batch = Math.Min(remaining, Math.Max(1, (worst.Count * GreedyBatchPercent + 99) / 100));
+            foreach (var pick in worst.OrderByDescending(w => w.Value).ThenBy(w => w.Key.Row).ThenBy(w => w.Key.Column).Take(batch))
+            {
+                Insert(eligible[pick.Key.Row, pick.Key.Column]!.Value);
+            }
+        }
+        return new Selection(structural, coverage, interior);
     }
 
     /// <summary>

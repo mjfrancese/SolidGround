@@ -13,7 +13,7 @@ public sealed class GridTerrainSimplifierTests
     [Theory]
     [InlineData(SimplificationMethod.UniformSampler, 800, 0.030)]
     [InlineData(SimplificationMethod.UniformSampler, 1600, 0.016)]
-    [InlineData(SimplificationMethod.CurvatureAware, 800, 0.029)]
+    [InlineData(SimplificationMethod.CurvatureAware, 800, 0.025)]
     [InlineData(SimplificationMethod.CurvatureAware, 1600, 0.013)]
     [InlineData(SimplificationMethod.CurvatureAware, 2400, 0.005)]
     [InlineData(SimplificationMethod.CurvatureAware, 3200, 0.003)]
@@ -33,6 +33,71 @@ public sealed class GridTerrainSimplifierTests
         Assert.Equal(0, report.UncoveredCellCount);
         Assert.Equal(4032, report.ComparedCellCount);
         Assert.InRange(report.MaximumAbsoluteResidual, 0d, maximumError);
+    }
+
+    // Greedy alternatives (December 2026) on rolling terrain with a hole and a notch. Before them the same
+    // request measured 6.12 cm maximum and 1.62 cm RMS; afterward 2.93 cm and 0.93 cm. Every cell beside
+    // missing data stays retained, so no triangle bridges the hole or the notch.
+    [Fact]
+    public async Task MaskedRollingGridKeepsItsMissingDataRimAndLimitsError()
+    {
+        ElevationGrid grid = BuildGrid(63, 64, (y, x) =>
+            (y - 30) * (y - 30) + (x - 28) * (x - 28) <= 36 || (y < 20 && x >= 44)
+                ? null
+                : Math.Round(183 + 0.06 * x - 0.035 * y + 1.3 * Math.Sin(x / 8d) * Math.Cos(y / 12d), 3),
+            anchor: new Coordinate2D(449674, 4604563));
+
+        SimplificationResult result = await new GridTerrainSimplifier().SimplifyAsync(
+            grid, new SimplificationRequest(600), TestContext.Current.CancellationToken);
+
+        TerrainErrorReport report = TerrainErrorAnalyzer.Analyze(grid, result.RetainedSamples, LengthUnit.Meter);
+        Assert.Equal(600, result.RetainedPointCount);
+        Assert.Equal(3519, report.ComparedCellCount);
+        Assert.Equal(0, report.UncoveredCellCount);
+        Assert.InRange(report.MaximumAbsoluteResidual, 0d, 0.030);
+        Assert.InRange(report.RootMeanSquareResidual, 0d, 0.0095);
+
+        HashSet<(double X, double Y)> retained = [.. result.RetainedSamples.Select(s => (s.Position.X, s.Position.Y))];
+        for (int row = 0; row < grid.RowCount; row++)
+        {
+            for (int column = 0; column < grid.ColumnCount; column++)
+            {
+                if (grid.GetElevation(row, column) is null) continue;
+                bool besideMissing = false;
+                for (int r = Math.Max(0, row - 1); r <= Math.Min(grid.RowCount - 1, row + 1); r++)
+                    for (int c = Math.Max(0, column - 1); c <= Math.Min(grid.ColumnCount - 1, column + 1); c++)
+                        besideMissing |= grid.GetElevation(r, c) is null;
+                if (!besideMissing) continue;
+                Coordinate2D center = grid.GetCellCenter(row, column);
+                Assert.Contains((center.X, center.Y), retained);
+            }
+        }
+    }
+
+    // At 800 points the rolling slope keeps a lean greedy selection: the four corners stay fixed and plain
+    // grid-edge cells compete with interior cells. Leaving edge cells out by choice is not a budget shortfall.
+    [Fact]
+    public async Task ALeanSelectionThatLeavesGridEdgeCellsOutIsNotABudgetShortfall()
+    {
+        ElevationGrid grid = BuildGrid(63, 64, (y, x) =>
+            Math.Round(183 + 0.06 * x - 0.035 * y + 1.3 * Math.Sin(x / 8d) * Math.Cos(y / 12d), 3),
+            anchor: new Coordinate2D(449674, 4604563));
+
+        SimplificationResult result = await new GridTerrainSimplifier().SimplifyAsync(
+            grid, new SimplificationRequest(800), TestContext.Current.CancellationToken);
+
+        SimplificationDiagnostics diagnostics = result.Diagnostics!;
+        Assert.Equal(250, diagnostics.StructuralCandidateCount);
+        Assert.InRange(diagnostics.StructuralPointCount, 4, 249);
+        Assert.Equal(0, diagnostics.CoverageFloorPointCount);
+        Assert.Equal(0, diagnostics.StructuralPointsOmittedForBudget);
+        Assert.False(diagnostics.StructuralBudgetShortfall);
+        Assert.Equal(800, diagnostics.StructuralPointCount + diagnostics.CurvatureSelectedPointCount);
+        foreach ((int row, int column) in new[] { (0, 0), (0, 63), (62, 0), (62, 63) })
+        {
+            Coordinate2D corner = grid.GetCellCenter(row, column);
+            Assert.Contains(result.RetainedSamples, s => s.Position.X == corner.X && s.Position.Y == corner.Y);
+        }
     }
 
     [Theory]

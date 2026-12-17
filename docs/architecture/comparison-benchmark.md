@@ -319,3 +319,45 @@ with local changes. The signed hashes distinguish the actual binaries.
 | 2 / SolidGround.Revit.dll | d123e358-65f6-4830-9cc4-c11dee5b2307 | 3B7473E7A67E8E4CBA9AF3146AF29E7A7675BB99DBFEEFEAB6FF541421BA5956 |
 | 3 and 4 / SolidGround.Core.dll | 9cbfc4fa-53b6-4421-91e5-14052faed0ff | 244230D1EF01DB97CBBE2F9BE8FE8D14798745AC05D3BD0DA0B436F5BE099890 |
 | 3 and 4 / SolidGround.Revit.dll | e0b87d9f-4ff3-40e7-9b57-70f6ba5dc9ba | 8C45F2A98BAC196670522DF2A2D184968DB7B34583977685DBF54EF87B2A8DEB |
+
+## Greedy alternatives, 2026-12-17
+
+The nationwide survey windows from the local study (515 windows of 65 by 65 one-meter
+cells, `scripts/TerrainBench/propertySurvey.md`) were simplified to 800 and 1,600 points
+with the curvature-aware method before and after the
+[greedy alternatives](terrain-aware-decimation.md#greedy-alternatives-december-2026).
+Both runs used the same grids. Introduced error compares the offline triangulation with
+every valid cell. Project ID modulo five equal to zero marks the held-out windows; they
+were not used to choose seed shares or batch size. Values are in centimeters.
+
+| Budget | Windows | Median max before -> after | 95th pct. max before -> after | Median RMS before -> after |
+| ---: | --- | ---: | ---: | ---: |
+| 800 | all 515 | 7.15 -> 5.52 | 16.99 -> 12.27 | 1.74 -> 1.48 |
+| 800 | held-out 104 | 7.14 -> 5.23 | 16.26 -> 10.58 | 1.69 -> 1.48 |
+| 1,600 | all 515 | 3.70 -> 2.87 | 8.83 -> 6.65 | 0.71 -> 0.66 |
+| 1,600 | held-out 104 | 3.68 -> 2.66 | 7.40 -> 5.73 | 0.69 -> 0.59 |
+
+No window's maximum error rose and no window lost coverage. RMS rose slightly in
+29 windows at 800 and 81 at 1,600 relative to the earlier final selection, because
+the acceptance rule compares against the initial curvature selection. Error at the
+survey coordinate did not change materially (median 4.6 to 5.0 cm in every run): the
+source grid, not simplification, dominates agreement with surveyed ground.
+
+Rejected trials: greedy insertion alone loses on maximum error; whole-rim seeding
+wastes budget on straight edges; exact one-at-a-time insertion on an incremental
+triangulation was faster but worse (held-out 1,600 median max 3.01 cm, 95th
+percentile 7.35 cm) because cocircular grid points triangulate differently from the
+scoring builder. Batches of 1% instead of 3% of offers were slightly better at 800
+and equal at 1,600, at about 1.5 times the run time.
+
+A synthetic 300 by 300 grid at the 15,000 default took 10.2 s instead of 5.7 s
+(200 by 200: 8.2 s instead of 3.8 s) on a 24-core workstation. Grids within the
+budget keep every cell and skip this work. Revit can still triangulate differently.
+
+### Source agreement by ground cover
+
+Bilinear 1 m source heights at the survey coordinates read higher than surveyed
+ground under vegetation: median signed difference +4.5 cm on 199 tuning and +5.3 cm
+on 52 held-out vegetated windows, against about -0.5 cm on open ground. Gaussian
+smoothing (sigma 0.5 to 3 m) did not reduce the error on either split. No height
+correction is applied; the sample is not a population estimate.
