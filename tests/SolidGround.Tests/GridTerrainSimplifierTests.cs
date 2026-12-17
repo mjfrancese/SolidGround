@@ -1,3 +1,4 @@
+using SolidGround.Core.Accuracy;
 using SolidGround.Core.Geometry;
 using SolidGround.Core.Metadata;
 using SolidGround.Core.Simplification;
@@ -8,6 +9,48 @@ namespace SolidGround.Tests;
 
 public sealed class GridTerrainSimplifierTests
 {
+    // Fixture-specific regression bounds on interpolation error, in meters.
+    [Theory]
+    [InlineData(SimplificationMethod.UniformSampler, 800, 0.030)]
+    [InlineData(SimplificationMethod.UniformSampler, 1600, 0.016)]
+    [InlineData(SimplificationMethod.CurvatureAware, 800, 0.029)]
+    [InlineData(SimplificationMethod.CurvatureAware, 1600, 0.013)]
+    [InlineData(SimplificationMethod.CurvatureAware, 2400, 0.005)]
+    [InlineData(SimplificationMethod.CurvatureAware, 3200, 0.003)]
+    [InlineData(SimplificationMethod.UniformSampler, 4032, 0.0)]
+    public async Task RollingSlopeCoversEveryCellAndLimitsInterpolationError(
+        SimplificationMethod method, int budget, double maximumError)
+    {
+        ElevationGrid grid = BuildGrid(63, 64, (y, x) =>
+            Math.Round(183 + 0.06 * x - 0.035 * y + 1.3 * Math.Sin(x / 8d) * Math.Cos(y / 12d), 3),
+            anchor: new Coordinate2D(449674, 4604563));
+
+        SimplificationResult result = await new GridTerrainSimplifier().SimplifyAsync(
+            grid, new SimplificationRequest(budget, method), TestContext.Current.CancellationToken);
+
+        Assert.Equal(budget, result.RetainedPointCount);
+        TerrainErrorReport report = TerrainErrorAnalyzer.Analyze(grid, result.RetainedSamples, LengthUnit.Meter);
+        Assert.Equal(0, report.UncoveredCellCount);
+        Assert.Equal(4032, report.ComparedCellCount);
+        Assert.InRange(report.MaximumAbsoluteResidual, 0d, maximumError);
+    }
+
+    [Theory]
+    [InlineData(SimplificationMethod.UniformSampler)]
+    [InlineData(SimplificationMethod.CurvatureAware)]
+    public async Task MaskedGridRetainsCoverageAroundMissingCells(SimplificationMethod method)
+    {
+        ElevationGrid grid = BuildGrid(32, 40, (r, c) =>
+            r is >= 10 and <= 15 && c is >= 11 and <= 16 ? null : r * 2d + c);
+        var result = await new GridTerrainSimplifier().SimplifyAsync(grid,
+            new SimplificationRequest(360, method), TestContext.Current.CancellationToken);
+        var report = TerrainErrorAnalyzer.Analyze(grid, result.RetainedSamples, LengthUnit.Meter);
+        Assert.Equal(360, result.RetainedPointCount);
+        Assert.Equal(1244, report.ComparedCellCount);
+        Assert.Equal(0, report.UncoveredCellCount);
+        Assert.Equal(0d, report.MaximumAbsoluteResidual, 10);
+    }
+
     [Fact]
     public async Task RidgeCellsAreRetainedAheadOfFlatterInteriorCellsUnderAModestBudget()
     {
@@ -337,9 +380,8 @@ public sealed class GridTerrainSimplifierTests
         // smaller than the number of blocks spanned by the first BlockRow(s) never reached any later BlockRow
         // at all -- the opposite of this pass's spreading purpose. This 30x30 flat plane with
         // coverageFloorFraction: 1.0 and pointBudget: perimeterCount + 2 forces coverageBudgetFinal to exactly
-        // 2 against a natural 2x2 block grid (blockSize = ceil(sqrt(900 / 2)) = 22, giving BlockRow 0 =
-        // interior rows 1-21 and BlockRow 1 = interior rows 22-28): the old row-major-with-early-break
-        // visitation put both picks in BlockRow 0 and never reached BlockRow 1 at all.
+        // 2 against a 2x2 block grid (ceil(sqrt(784 / 2)) = 20). Keep the original
+        // spread requirement of at least one sample in the last eight rows.
         ElevationGrid grid = UniformGrid(30, 30, 6d, rowOrder: GridRowOrder.SouthToNorth);
         GridTerrainSimplifier simplifier = new(coverageFloorFraction: 1.0d);
         const int perimeterCount = (2 * 30) + (2 * 30) - 4; // 116
@@ -1072,6 +1114,18 @@ public sealed class GridTerrainSimplifierTests
 
         SimplificationResult resultWithExplicitNull = new(3, retained, request, diagnostics: null);
         Assert.Null(resultWithExplicitNull.Diagnostics);
+    }
+
+    [Fact]
+    public async Task SimplificationResultRecordsTheSimplifiersActualCoverageFloorInsteadOfTheIncomingRequestValue()
+    {
+        ElevationGrid grid = BuildGrid(3, 3, (row, column) => (row * 10d) + column);
+        GridTerrainSimplifier simplifier = new(coverageFloorFraction: 0.3d);
+        SimplificationRequest incoming = new(pointBudget: 9, coverageFloorFraction: 0.2d);
+
+        SimplificationResult result = await simplifier.SimplifyAsync(grid, incoming, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0.3d, result.Request.CoverageFloorFraction);
     }
 
     [Fact]

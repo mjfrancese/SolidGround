@@ -1,0 +1,50 @@
+﻿<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SolidGround | Ground checks</title>
+<style>
+body{background:#f4f6f2;color:#183d39;font:15px/1.5 system-ui;margin:0 auto;max-width:1050px;padding:22px}h1{font-size:30px;margin:12px 0 0}h2{font-size:20px;margin-top:26px}p{max-width:83ch}a{color:#116460}section{background:white;padding:16px;margin:14px 0;border:1px solid #d9e4dd;border-radius:10px;overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:8px 10px;border-bottom:1px solid #dae3de;white-space:nowrap;text-align:right}td:first-child,th:first-child{text-align:left}th{position:sticky;top:0;background:#ebf1ed}select{font:inherit;padding:6px;margin:4px;max-width:100%}.bar{display:grid;grid-template-columns:112px 1fr 68px;gap:10px;align-items:center;margin:12px 0}.bar i{height:18px;background:#19756b}.bar:last-child i{background:#ad552e}.scroll{max-height:460px}small{display:block;font-size:13px}strong{font-weight:650}
+</style>
+<a href="dashboard.html">Property review</a>
+<h1>How close is the model to surveyed ground?</h1>
+<p id="scope"></p>
+<label>Elevation project <select id="project"></select></label>
+<section><strong>Native Revit error in inches, RMS</strong><div id="bars"></div></section>
+<section><table><thead><tr><th>Comparison</th><th>Points</th><th>Bias</th><th>RMS</th><th>Median</th><th>95th</th><th>Worst</th></tr></thead><tbody id="stats"></tbody></table>
+<p>All differences are in inches. Positive bias means higher than the reference. RMS gives extra weight to large errors. Median, 95th percentile and worst are absolute differences. Model minus grid isolates the effect of triangulation at each survey point.</p></section>
+<details><summary>Would lowering the terrain under vegetation help?</summary>
+<p>For each project, we used the other two projects' mean vegetated error as a correction. The table shows the result on the project left out. Worst errors rose on two projects. No correction was applied.</p>
+<section><table><thead><tr><th>Held-out project</th><th>Lower by</th><th>RMS before</th><th>RMS after</th><th>Worst before</th><th>Worst after</th><th>Worse</th></tr></thead><tbody id="trial"></tbody></table></section></details>
+<h2>Checkpoints ordered by model error</h2>
+<label>Ground cover <select id="cover"><option value="">Both types</option><option value="NVA">Open</option><option value="VVA">Vegetated</option></select></label>
+<section class="scroll"><table><thead><tr><th>Point</th><th>Tile</th><th>Cover</th><th>Grid minus survey</th><th>Model minus survey</th><th>Model minus grid</th></tr></thead><tbody id="points"></tbody></table></section>
+<h2>How to use these results</h2>
+<p>Each checkpoint is an independent survey observation from a USGS project. These are regional tests in Maryland and North Carolina. None is a surveyed verification of an individual dashboard property. The sample includes Southeast Maryland and the UTM zone 18 portions of the other two projects. A project with more points has more weight.</p>
+<p>We sampled the standard USGS bare-earth raster between four cell centers. For each observation we created a 6 by 6 cell patch in Revit 2027.4 using all 36 heights, then intersected its top triangles at the same location. These small patches isolate interpolation. They do not test decimation on large lots, legal boundaries or recent site changes.</p>
+<p>Checkpoints use NAD83(2011) UTM zone 18N and the tiles identify NAD83 zone 18N. The comparison uses the published projected coordinates without a realization correction. This is an empirical check, not an accuracy certification. Ground cover is the survey classification. Verify critical elevations on site.</p>
+<h2>Source records</h2><p><a href="https://www.sciencebase.gov/catalog/item/67075e6bd34e969edc59c3e7">USGS survey checkpoint documentation</a> and <a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a>. The links below open each project's USGS vertical accuracy files.</p><div id="links"></div>
+<script>
+const {rows,summary}=/* RESULTS */;
+const $=id=>document.getElementById(id),projects=[...new Set(summary.map(x=>x.project))];
+const group=k=>k==='NVA'?'Open':'Vegetated',fmt=x=>x.toFixed(2);
+for(const name of projects){
+ $('project').add(new Option(name.replaceAll('_',' '),name));
+ if(name===projects[0])continue;
+ const a=document.createElement('a');a.href='https://prd-tnm.s3.amazonaws.com/index.html?prefix=StagedProducts/Elevation/metadata/'+encodeURIComponent(name)+'/vertical_accuracy/USGS/';a.textContent=name.replaceAll('_',' ');$('links').append(a,document.createElement('br'));
+}
+function add(id,values){const tr=$(id).insertRow();for(const v of values)tr.insertCell().textContent=v}
+for(const s of summary.filter(s=>s.trial)){
+ const t=s.trial;add('trial',[s.project.replaceAll('_',' '),...[t.bias,s.native.rms,t.stats.rms,s.native.worst,t.stats.worst].map(fmt),t.worse+' of '+s.native.count]);
+}
+function show(){
+ const selected=$('project').value,subset=rows.filter(r=>selected===projects[0]||r.project===selected);
+ $('scope').textContent=subset.length+' surveyed locations. '+subset.filter(r=>Math.abs(r.native)>.3048).length+' model differences greater than one foot.';
+ for(const id of ['stats','points','bars'])$(id).replaceChildren();
+ for(const s of summary.filter(s=>s.project===selected)){
+  const div=document.createElement('div');div.className='bar';const bar=document.createElement('i');bar.style.width=s.native.rms*20+'%';div.append(group(s.cover),bar,fmt(s.native.rms)+' in');$('bars').append(div);
+  for(const [k,label] of [['native','Model vs survey'],['source','Grid vs survey'],['added','Model vs grid']]){
+   const a=s[k];add('stats',[group(s.cover)+' | '+label,a.count,...[a.bias,a.rms,a.median,a.p95,a.worst].map(fmt)]);
+  }
+ }
+ for(const p of subset)if(!$('cover').value||p.cover===$('cover').value)add('points',[p.id,p.tile,group(p.cover),...[p.source,p.native,p.added].map(v=>fmt(v/.0254))]);
+}
+$('project').onchange=$('cover').onchange=show;show();
+</script></html>

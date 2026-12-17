@@ -129,6 +129,7 @@ internal static class RunCommand
         host.StandardOutput.WriteLine(
             $"run: simplified to {outcome.Payload.Provenance.RetainedPointCount.ToString(CultureInfo.InvariantCulture)} of " +
             $"{outcome.Payload.Provenance.OriginalPointCount.ToString(CultureInfo.InvariantCulture)} points ({method}).");
+        host.StandardOutput.WriteLine(outcome.FidelitySummary);
         if (verbose && outcome.SimplificationDiagnostics is { } diagnostics)
         {
             ProcessCommand.PrintSimplificationDiagnostics(host, "run", diagnostics);

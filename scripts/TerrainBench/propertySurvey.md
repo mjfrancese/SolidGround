@@ -1,0 +1,95 @@
+﻿# Checking ground observations inside study properties
+
+Use the [USGS 3DEP consolidated survey checkpoints, version 2](https://doi.org/10.5066/P13NOW9E).
+Keep the original ZIP under the ignored local artifacts/ground directory. With the field study inputs present, run the following from the repository root.
+
+```powershell
+dotnet restore scripts/TerrainBench/TerrainBench.csproj --locked-mode
+dotnet run --project scripts/TerrainBench -c Release --no-restore -- survey
+node scripts/TerrainBench/field.mjs
+```
+
+The reader is specific to this archive's SHA-256 and FileGDB layout. It checks all 145,299 rows.
+The spatial index finds candidates. Strict polygon containment excludes holes and boundaries.
+The study uses the NAD83 projection without epoch adjustment. For each match the original
+NAD83(2011) UTM coordinates must agree within 0.01 meter on each axis and fall inside the
+property. The reported elevation uses the updated NAVD88 attribute. The original height
+is retained for comparison. Dates refer to projects and may differ from occupation dates.
+
+Optional local evidence used in the study includes the hash-bound original project QC
+table (original044.dbf, from the control shapefiles linked by the archive source catalog),
+survey-dates.json keyed by study code with the exact DEM tile URL and begin and end dates
+from USGS tile metadata, and marks.json with NOAA NGS datasheet query results by tract.
+The QC pair has its own vertical realization. Keep it separate from the consolidated
+observations. A monument alone does not establish adjacent ground elevation.
+
+The dashboard reports model or DEM elevation minus survey elevation, in inches.
+The comparison uses bilinear interpolation within four supported cell centers. It does
+not evaluate an exported triangle at the observation. A missing corner prevents a
+score. Closely spaced observations share terrain information. Survey uncertainty,
+geoid differences, land cover and elapsed time limit the interpretation. Do not
+extrapolate a confidence interval from the matched properties to the portfolio.
+
+## Nationwide survey-first collection
+
+Run from the repository root. Keep all inputs and generated data local. The
+survey ZIP and its accompanying Sources CSV go in artifacts/ground. The
+state grouping uses [PublicaMundi state outlines](https://raw.githubusercontent.com/PublicaMundi/MappingAPI/master/data/geojson/us-states.json)
+saved there as states.json. These approximate outlines only group results.
+The local acquisition scripts use proj4 2.19.10 in artifacts/ground for
+coordinate projection and geotiff 2.1.3 in artifacts/field for window reads.
+Both are JavaScript research tools. Neither ships with the add-in.
+
+```powershell
+dotnet run --project scripts/TerrainBench -c Release --no-restore -- candidates
+node scripts/TerrainBench/nationalFetch.mjs
+node scripts/TerrainBench/nationalDates.mjs
+dotnet run --project scripts/TerrainBench -c Release --no-build -- national
+node scripts/TerrainBench/nationalReport.mjs
+node scripts/TerrainBench/field.mjs
+```
+
+The two acquisition scripts contact USGS. The remaining steps are offline.
+Retain national/*.json and windows.json to reproduce the exact captured
+tiles and failed attempts. The first pass targets five samples per state
+and cover group. Thirty groups in deterministic order get one more slot.
+The 0.05 degree cell limit spreads observations. This is a stratified
+benchmark with no population weights. Project ID modulo five separates
+the comparison set. This is a retrospective split, not a blind trial.
+
+Optional national-review.json maps survey project numbers to short
+reference-review reasons. The report keeps every result and shows a
+second summary excluding all readings from flagged projects. The local
+review flags cover possible feet versus meter inconsistencies and a
+common vertical offset. No height is adjusted. Project dates and tile
+metadata describe collection periods, not observed change at a point.
+Archive records may overlap earlier studies. Do not pool sample counts.
+
+## Paired source trials
+
+The local study also uses laz-perf 0.0.7 in artifacts/ground. Its WebAssembly
+decoder reads compressed LAS point records outside Revit. No product dependency
+changes. From the repository root, run the following for fresh public data.
+
+```powershell
+node scripts/TerrainBench/sourceCapture.mjs tiles
+node scripts/TerrainBench/sourceCapture.mjs lidar
+node scripts/TerrainBench/nationalReport.mjs
+```
+
+The last command alone replays local alternates.json and returns/*.json.
+The optional reference-audit.json is keyed by survey record with the original
+numeric value (raw), source description (basis), and horizontal separation
+in meters (distance). A source-field reading without an original table match
+is labeled unmatched. The audit never replaces the archive height.
+
+The tile trial probes two USGS naming conventions in the survey project
+for the original tile. Unavailable, failed and incompatible lookups do not
+constitute proof of no alternative. Survey project matching is a retrospective
+test. The lidar trial uses [public USGS EPT data](https://registry.opendata.aws/usgs-lidar/).
+Project names and bounding boxes identify potential overlaps. One observation
+per project is selected by archive order, stratified by cover and project split.
+Horizontal distances approximate ground meters using local Web Mercator scale.
+Class 2 returns exclude withheld points. The tests assume meter Z and do not
+establish vertical datum equivalence. The grid and lidar can share an acquisition.
+Treat each comparison as paired against survey, never as new independent sites.

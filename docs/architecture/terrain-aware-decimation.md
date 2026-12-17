@@ -73,71 +73,25 @@ desc, Row asc, Column asc)` and truncates to the budget (see "Budget enforcement
 interior fill) splits the remaining budget into a `curvatureAllotment` and a `coverageReserve` (`coverageReserve =
 floor(remainingBudget * coverageFloorFraction)`, default `GridTerrainSimplifier.DefaultCoverageFloorFraction =
 0.2`), then takes the top-`curvatureAllotment` non-structural candidates by `(CurvatureMagnitude desc, Row asc,
-Column asc)`. Pass 3 (coverage floor, with rollover) adds back any of Pass 2's unused curvature allotment
-(`leftover = curvatureAllotment - curvatureTaken`) to `coverageReserve`, forming `coverageBudgetFinal`, then groups
-the still-unselected candidates into `blockSize x blockSize` spatial blocks, groups and sorts those blocks by
-`(BlockRow asc, BlockColumn asc)`, then visits them in **waves** rather than in that flat order: the earliest
-not-yet-visited block of every BlockRow (BlockRow ascending) is visited before any BlockRow's second block, and
-so on, picking the highest-curvature member of each visited block (tie: `Row asc, Column asc`), until
-`coverageBudgetFinal` is reached or blocks run out. This guarantees every BlockRow that still holds an
-unselected candidate gets a pick before any BlockRow gets a second one, so the block-selected share of the
-budget spreads across every band of the grid rather than clustering in one place, even when
-`coverageBudgetFinal` is smaller than the block grid's total block count.
+Column asc)`. Pass 3 spends the coverage reserve on the remaining interior cells.
 
-The wave-based visitation order fixes a SolidGround Issue #7 review finding: visiting blocks in a flat
-`(BlockRow asc, BlockColumn asc)` order and stopping the instant `coverageBudgetFinal` picks were made meant a
-`coverageBudgetFinal` smaller than the number of blocks spanned by the first BlockRow(s) never reached any
-later BlockRow at all — a 30x30 flat plane with `coverageFloorFraction: 1.0` and a budget of exactly
-`perimeterCount + 2` forces `coverageBudgetFinal` to `2` against a natural 2x2 block grid, and the flat
-visitation order put both picks in the same (topmost) BlockRow every time.
-`GridTerrainSimplifierTests.CoverageFloorReachesEveryBlockRowEvenWhenTheBudgetIsSmallerThanTheNaturalBlockCount`
-reproduces exactly that scenario and asserts the two coverage-floor picks land in different BlockRows.
-`GridTerrainSimplifierTests.CoverageFloorAloneSpreadsRetainedInteriorSamplesAcrossEveryQuadrantWhenCurvatureRankingContributesNothing`
-still separately proves the block-selection mechanism itself reaches every quadrant when `coverageFloorFraction:
-1.0` makes `curvatureAllotment` exactly `0` and `coverageBudgetFinal` comfortably exceeds the natural block
-count (so every block is visited regardless of visitation order, wave-based or otherwise).
-`GridTerrainSimplifierTests.AFlatPlaneRetainsOnlyPerimeterStructuralPointsPlusACoverageFloorSpreadAcrossTheInterior`
-exercises the *default* `coverageFloorFraction` (`0.2`) on the same flat plane but only checks a coarse
-quadrant count, which Pass 2 alone can already satisfy there: when every interior candidate ties at
-`CurvatureMagnitude = 0.0`, Pass 2's `(Row asc, Column asc)` tie-break degenerates to a contiguous row-major
-run, and under the default fraction that run is wide enough to itself span more than one quadrant before Pass 3
-contributes a single point. A caller who needs guaranteed even coverage of a genuinely flat or heavily tied
-region — rather than whatever spread Pass 2's tie-break happens to produce — should raise `coverageFloorFraction`
-toward the isolated-floor case above; this is a known characteristic of the exact, designed Pass 2 ordering
-(`CurvatureMagnitude` desc, `Row` asc, `Column` asc, with no spatial dispersion of its own). It is unrelated to
-Pass 3's own block-visitation order, which — since the wave-based fix above — spreads across every BlockRow
-regardless of how small `coverageBudgetFinal` is, down to the pigeonhole limit of one pick per BlockRow.
+Block width in cells is the ceiling of the square root of remaining candidate count divided by the
+reserve, with no blocks needed for a zero reserve. Using the remaining population accounts for
+areas already sampled by curvature. Within a block, prefer the cell closest to its center in grid
+coordinates. Stable ordering breaks distance ties by the existing curvature ranking, then row and
+column. This gives the coverage pass a separate purpose from picking more high-curvature neighbors.
 
-`blockSize = Math.Max(1, (int)Math.Ceiling(Math.Sqrt((double)totalCells / coverageBudgetFinal)))` deliberately
-casts `totalCells` (already `long`, to avoid `RowCount * ColumnCount` overflowing `int` on a large grid) to
-`double` before dividing by `coverageBudgetFinal`: an integer division here would truncate toward zero and often
-collapse to a smaller block count than intended, changing the coverage grid's granularity. Because a block only
-ever contributes at most one retained point regardless of how many candidates it holds, `coverageBudgetFinal` is
-an upper bound on `CoverageFloorPointCount`, not a guarantee — when the still-unselected candidates cluster into
-fewer distinct blocks than `coverageBudgetFinal`, some of that reserve genuinely goes unused. This is why
-`GridTerrainSimplifierTests.DiagnosticsInteriorCandidatesExhaustedReflectsWhetherBudgetOrCandidateSupplyWasTheLimit`'s
-"budget comfortably exceeds supply" case sizes its budget so Pass 2 alone already exhausts every interior
-candidate, rather than relying on Pass 3 to finish the job.
+Visit the first occupied block of each block row before the second of any row, and so on (the
+spread rule from Issue #7). Take one candidate per block in that order, then repeat with the next
+candidate from each nonempty block until the reserve is spent. The previous single visit could
+leave slots unused even when many interior cells remained.
 
-**Update, Issue #24 (2026-09-20):** this per-block cap is exactly why a budget with room to spare could still
-drop a handful of non-structural candidates before this issue: an unselected candidate whose block already
-contributed that block's one pick was never revisited, even though `coverageBudgetFinal` (and the overall
-`PointBudget`) had unused headroom. The retain-all branch added above bypasses this mechanism entirely whenever
-`candidates.Count <= PointBudget`, so the per-block cap can no longer discard a candidate the budget could
-actually afford; the whole-grid re-run recorded in `docs/architecture/phase-1-validation.md`'s "Point reduction
-observed" section is the concrete example.
+### Budget invariant
 
-### Budget invariant (proved, not merely asserted)
-
-`coverageBudgetFinal = remainingBudget - curvatureSelected.Count` (since `coverageReserve + curvatureAllotment =
-remainingBudget` by construction, and `leftover = curvatureAllotment - curvatureTaken`). The Pass 3 loop guard
-(`coverageSelected.Count >= coverageBudgetFinal`) keeps `coverageSelected.Count <= coverageBudgetFinal`, so
-`curvatureSelected.Count + coverageSelected.Count <= remainingBudget = PointBudget - StructuralPointCount` whenever
-Pass 1 was not truncated, or both terms are exactly `0` when it was (`remainingBudget = 0`). Either way,
-`StructuralPointCount + CurvatureSelectedPointCount + CoverageFloorPointCount <= PointBudget`, always.
-`SimplifyUniform`'s own `retained.Count = min(PointBudget, CandidatePointCount) <= PointBudget` always.
-`SimplificationResult`'s existing, unmodified constructor check (`retainedSamples.Length > request.PointBudget`
-throws) remains an untouched second line of defense behind both derivations.
+After the retain-all branch, the interior supply exceeds the remaining budget whenever structural
+points fit. Pass 2 takes exactly the remaining budget minus the reserve. Pass 3 takes exactly the
+reserve from distinct candidates left by Pass 2. When structural points alone fill the budget,
+neither interior pass runs. Both methods therefore return the smaller of the valid count and budget.
 
 **Update, Issue #24 (2026-09-20):** the invariant above governs Pass 2/Pass 3's own bookkeeping when the budget
 binds (`candidates.Count > PointBudget`); it says nothing about whether a non-binding budget retains everything
@@ -220,21 +174,53 @@ breaking contract change.
 `SimplificationMethod.UniformSampler` is reachable only via an explicit `new SimplificationRequest(method:
 SimplificationMethod.UniformSampler)` — `SimplificationRequest`'s own default stays `CurvatureAware`, unchanged,
 proved directly by `GridTerrainSimplifierTests.UniformSamplerNeverPopulatesStructuralOrCurvatureSelectedDiagnosticsAndIsNotTheDefault`.
-It performs no structural or curvature classification: it builds the same row-major candidate list Pass 0 always
-builds, then, when the candidate count `N` exceeds the budget, selects index `floor(i * N / budget)` for each
-`i` in `[0, budget)`. This always selects exactly `min(PointBudget, N)` **distinct** indices spanning the full grid
-evenly with no undershoot (`floor((i+1)N/budget) - floor(iN/budget) >= 1` whenever `budget <= N`), fixing an
-under-fill bug a stride-based (`ceil`/`sqrt`-based) formula can exhibit. The actual index arithmetic,
-`(int)(((long)i * candidateCount) / pointBudget)`, deliberately widens `i * candidateCount` to `long` before
-dividing: both operands are plain `int`s, and their product can exceed `int.MaxValue` well before either grid
-dimension becomes unreasonable (for example a 100,000-candidate grid sampled at a 50,000 budget already
-multiplies past 2^31 at `i = 49,999`: `49,999 * 100,000 = 4,999,900,000`). `UniformSampler` still never
-fabricates an elevation for a `null` cell — it only ever indexes into the already-NODATA-filtered candidate
-list — but it has no notion of a grid edge, a hole rim, or a parcel boundary, so its diagnostics report
-`StructuralCandidateCount = StructuralPointCount =
-CurvatureSelectedPointCount = CoverageFloorPointCount = 0` and `UniformlySampledPointCount = RetainedPointCount`,
-making it immediately obvious from `SimplificationDiagnostics` alone that this method ran and that it protected no
-boundary.
+For complete two-dimensional grids with room for four corners, sample both axes including their
+endpoints. Choose the row count from the grid aspect ratio and budget, bounded so each sampled
+row can hold its share with at least two columns. Divide the budget evenly among those rows,
+giving each of the first few rows one extra point for any remainder. Round evenly spaced row
+and column positions to the nearest grid index. The spacing is at least one cell on each axis.
+This keeps all four extremes available to triangulation without ranking elevations.
+
+For a masked grid, keep every valid cell touching a missing neighbor or the outer edge
+when the rim fits. Spread the rest evenly in Morton order to avoid repeated column patterns.
+If the rim does not fit, use the original row-major buckets. The same fallback handles
+degenerate complete rectangles. Uniform selection never uses elevation. It may sacrifice
+interior fidelity to cover the rim. Every selected point counts as uniformly sampled.
+
+### Error-driven refinement (December 2026)
+
+After the structural and coverage passes, when there is a nonzero coverage reserve and
+at least two curvature slots, compare the original selection against a second selection
+with exactly the same budget. Keep structural points, coverage picks and the highest
+third of curvature picks. Reconstruct the grid, then add the largest remaining absolute
+errors in batches. Skip adjacent picks within each batch and preserve curvature order
+on ties. Recompute errors before each new batch. Stop when all slots are filled.
+These replacements count against the curvature allocation. Prefer fewer uncovered
+centers. At equal coverage accept a replacement only if neither maximum nor RMS rises.
+This comparison uses the offline triangulation. Revit can choose different triangles.
+See [measured results](comparison-benchmark.md#2026-12-15-terrain-review).
+
+### Synthetic rolling slope (initial correction through 7dcb4c6)
+
+The 64 by 63 regression grid in RollingSlopeCoversEveryCellAndLimitsInterpolationError uses
+one-meter cells and millimeter-rounded elevations. All seven exports passed bundle verification
+both before and after the change. Scoring against the input grid gave the following results.
+Maximum error is over covered centers only. No external ground measurements were used.
+
+| Method | Budget | Retained before -> after | Uncovered before -> after | Maximum error before -> after (cm) |
+| --- | ---: | ---: | ---: | ---: |
+| Uniform | 800 | 800 -> 800 | 20 -> 0 | 6.06 -> 2.87 |
+| Uniform | 1,600 | 1,600 -> 1,600 | 5 -> 0 | 2.00 -> 1.50 |
+| Curvature-aware | 800 | 770 -> 800 | 0 -> 0 | 38.59 -> 12.23 |
+| Curvature-aware | 1,600 | 1,542 -> 1,600 | 0 -> 0 | 11.36 -> 5.48 |
+| Curvature-aware | 2,400 | 2,153 -> 2,400 | 0 -> 0 | 11.36 -> 2.77 |
+| Curvature-aware | 3,200 | 2,836 -> 3,200 | 0 -> 0 | 5.25 -> 2.37 |
+| Uniform | 4,032 | 4,032 -> 4,032 | 0 -> 0 | 0 -> 0 |
+
+Uniform RMS error rose from 0.81 to 0.85 cm at 800 and from 0.37 to 0.45 cm at 1,600,
+with additional cells included. Curvature-aware RMS error decreased at all four budgets.
+
+
 `GridTerrainSimplifierTests.TheDefaultCurvatureAwareMethodRetainsMoreOfARidgeLineThanUniformSamplerAtTheSameTightBudget`
 and `...CurvatureAwareAchievesALowerMeanRemovedElevationResidualThanUniformSamplerAtTheSameBudget` give this
 contrast quantitative evidence: at the same tight budget on the same ridge grid, `CurvatureAware` retains more

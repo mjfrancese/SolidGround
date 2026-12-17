@@ -48,6 +48,7 @@ where applicable, the dialog text (see "Dialog: attribution shown once per run")
 | Source | Attribution text origin | Carried by (Core type/field) | Rendered at |
 | --- | --- | --- | --- |
 | OpenTopography USGS 1 m DEM | Fixed constant `OpenTopographyUsgs1mSource.AttributionNotice` | `ElevationSourceMetadata.Attribution` | `provenance.source.attribution`; dialog fetch-mode `TextBlock` |
+| Microsoft Global ML Building Footprints, release 2026-08-13 | Reviewed upstream CDLA Permissive 2.0 notice and release metadata; see [outline research](../research/building-outlines-and-grade-point-selection.md) | `BuildingOutlineProvenance`, independently retained as `TerrainProvenance.BuildingOutline` and optionally in the floor record | Schema-6 `provenance.buildingOutline`, native v3 `buildingOutlineJson`, and ground-preview attribution; retained even after choosing original source elevations |
 | Census Geocoder | Fixed constant `CensusGeocoder.AttributionNotice` (`src/SolidGround.Core/Sources/Census/CensusGeocoder.cs:31`) | `AddressGeocodeCandidate.Attribution` -> `GeocodeProvenance.Attribution` | `provenance.addressParcel.geocode.attribution`; dialog `geocodeAttribution` |
 | Geocodio | Wire-sourced per-candidate `source` field, no fallback constant (`src/SolidGround.Core/Sources/Geocodio/GeocodioGeocoder.cs:202-224`) | same path | same path |
 | Esri | Fixed constant `EsriGeocoder.AttributionNotice` = `"Powered by Esri"` (`src/SolidGround.Core/Sources/Esri/EsriGeocoder.cs:29`) | same path | same path |
@@ -473,3 +474,21 @@ All retrieved 2026-09-27 unless noted.
    Nationwide Parcel Boundaries" today; whether "USA Parcels" is, or ever was, a current official Esri title
    for the same or a related item is unconfirmed. The underlying exclusion reason (Regrid-sourced,
    Regrid-licensed, restricted) is unaffected either way.
+
+## FEMA screening on request
+
+Checked December 16, 2026. The [FEMA National Flood Hazard Layer catalog](https://catalog.data.gov/dataset/national-flood-hazard-layer)
+identifies public access and links the government works license. The
+[effective NFHL service](https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer)
+supplies zones (28), panels (3), map revisions (1) and amendment points
+(34). Only the explicit FEMA action submits parcel geometry and the
+projected EPSG code. No keys, street addresses or owner attributes are
+sent. Credit appears in the action, the sheet and the analysis provenance
+export alongside the service, UTC check time, zones, panel dates and
+map-change counts. The original terrain export remains independent.
+
+This is preliminary screening. A touch has zero area. Empty, incomplete
+or unavailable coverage cannot establish low risk. Check the effective
+panel, letters and local rules at the [Map Service Center](https://msc.fema.gov/portal/home)
+before design decisions. The screening does not determine insurance
+requirements, flood elevations or buildability.

@@ -141,6 +141,7 @@ internal static class ProcessCommand
         host.StandardOutput.WriteLine(
             $"process: simplified to {outcome.Payload.Provenance.RetainedPointCount.ToString(CultureInfo.InvariantCulture)} of " +
             $"{outcome.Payload.Provenance.OriginalPointCount.ToString(CultureInfo.InvariantCulture)} points ({method}).");
+        host.StandardOutput.WriteLine(outcome.FidelitySummary);
         if (verbose && outcome.SimplificationDiagnostics is { } diagnostics)
         {
             PrintSimplificationDiagnostics(host, "process", diagnostics);
