@@ -5,9 +5,34 @@ body{margin:auto;max-width:1280px;padding:26px;background:#f3f4ee;color:#143c37;
 a{color:#126454}h1,h2{margin:8px 0;letter-spacing:-.03em}h2{font-size:20px}section{background:white;border:1px solid #d9dfd5;border-radius:12px;margin:16px 0;padding:18px}
 .scroll{overflow:auto;max-height:540px}table{width:100%;white-space:nowrap;border-collapse:collapse;font-size:14px}th,td{text-align:right;padding:8px;border-bottom:1px solid #dde5df}th{background:#e4eee9;position:sticky;top:0}th:first-child,td:first-child{text-align:left}
 p,small{color:#48655e}select,input{font:inherit;color:inherit;background:white;border:1px solid #aec2b6;border-radius:6px;padding:6px;margin:3px}#total{font-size:18px;font-weight:600}tr:hover{background:#f2f7f2}strong{color:#91431c}
+
+#present select{max-width:100%}
+#present h3{margin:10px 0}
+#surface{display:grid;grid-template-columns:minmax(0,1fr) 245px;gap:18px}
+#delta{width:100%;display:block;image-rendering:pixelated}
+#decision{background:#edf6f0;padding:12px;border-radius:8px}
+#present figure{margin:12px 0}
+#present small{display:block}
+@media(max-width:850px){#surface{grid-template-columns:1fr}#present figure{max-width:300px}}
 </style>
 <a href="dashboard.html">← Property review</a><h1>Survey-first terrain study</h1><div id="total"></div>
 <p>Each 213 ft square is centered within half a grid step of a USGS survey observation. These are test windows. No parcel boundary or live Revit surface is implied.</p>
+<section id="present" hidden>
+<h2>Present-day terrain · USGS inventory</h2>
+<p id="overview"></p><p id="progress"></p>
+<details><summary>How did later sources compare with historical surveys?</summary>
+<p>Only switches between two complete sources with nonoverlapping dates are scored. The survey project date is approximate. These differences cannot prove present-day accuracy.</p>
+<div class="scroll"><table><thead><tr><th>Survey timing</th><th>Sites</th><th>Better</th><th>Worse</th><th>Median before</th><th>Median after</th></tr></thead><tbody id="timing"></tbody></table></div></details>
+<select id="scope" aria-label="Filter current terrain">
+<option value="all">All windows</option><option value="change">Changed source</option>
+<option value="compare">Compare surfaces</option><option value="partial">Partial tiles</option>
+<option value="overlap">Overlapping dates</option><option value="review">Needs review</option></select>
+<select id="window" aria-label="Survey window"></select>
+<div id="surface"><div><h3 id="decision"></h3><div class="scroll">
+<table><thead><tr><th>Source</th><th>Acquired</th><th>Published</th><th>Eligibility</th></tr></thead><tbody id="options"></tbody></table></div>
+<p id="prior"></p><p id="detail"></p></div>
+<figure id="difference"><canvas id="delta" width="65" height="65" aria-label="Signed terrain differences, north up"></canvas><small id="scale"></small></figure></div>
+<small>Only a complete, aligned 65 × 65 grid can replace a source. Candidate dates must support an unambiguous order. Collection dates can cover an entire project. Elevation differences may reflect measurement, processing or real change. Check current grade in the field.</small></section>
 <section><h2>Where differences enter · inches</h2>
 <p>95th percentile of absolute differences. The first four columns compare with survey. The last two isolate how much simplifying changes the full triangle surface at the same point.</p>
 <div class="scroll"><table><thead><tr><th>Group</th><th>Sites</th><th>DEM</th><th>Uniform 1,600</th><th>Terrain 1,600</th><th>Full 4,225</th><th>Uniform vs full</th><th>Terrain vs full</th></tr></thead><tbody id="stats"></tbody></table></div>
@@ -73,5 +98,59 @@ function show(){
  line('sites',[r.id,r.state,r.cover==='NVA'?'Open':'Vegetated',r.choice.historical,r.choice.latest,r.choice.reason,r.reference.geoid+' · EPSG '+r.reference.epsg+' · '+r.reference.unit,other,...['source','uniform','reduced','full'].map(k=>fmt(r[k])),r.alternate==null?'—':fmt(r.alternate),r.plane==null?'—':fmt(r.plane),r.collection+' · '+r.date,link,r.matched?'Same':'Different']);
  }
 }
-document.oninput=show;show();
+document.oninput=event=>{if(!event.target.closest('#present'))show()};show();
+if(rows.every(r=>r.present)){
+ $('present').hidden=false;
+ const count=fn=>rows.filter(r=>fn(r.present)).length;
+ const changed=p=>p.selected!=null&&p.selected!==p.prior;
+ const partial=p=>p.candidates.some(c=>c.missing>0);
+ const filters={all:()=>true,change:changed,compare:p=>p.comparison,partial,overlap:p=>p.status==='Overlapping dates',review:p=>p.selected==null};
+ const total=rows.reduce((n,r)=>n+r.present.candidates.filter(c=>c.listed).length,0);
+ $('overview').textContent=rows[0].present.asOf+' UTC · '+total+' tile listings across '+rows.length+' windows · '+count(p=>p.selected!=null)+' selections · '+count(filters.review)+' for review.';
+ $('progress').textContent=count(changed)+' choices changed from the earlier two-tile rule. '+count(p=>p.gain>0)+' have a confirmed later collection. '+count(partial)+' sites have partial grids. '+count(filters.compare)+' have two complete sources to compare.';
+ const checks=rows.map(r=>r.present.evaluation).filter(Boolean);
+ for(const timing of ['All switches','After both','During newer','Before newer','Unknown']){
+  const a=checks.filter(e=>timing==='All switches'||e.timing===timing);
+  if(!a.length)continue;
+  const median=k=>{const v=a.map(e=>Math.abs(e[k])).sort((a,b)=>a-b);return fmt((v[Math.floor(v.length/2)]+v[Math.floor((v.length-1)/2)])/2)+' in'};
+  line('timing',[timing,a.length,a.filter(e=>Math.abs(e.after)<Math.abs(e.before)).length,a.filter(e=>Math.abs(e.after)>Math.abs(e.before)).length,median('before'),median('after')]);
+ }
+ const date=d=>d?d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6):'Unknown';
+ const name=c=>c.url.split('/').at(-3).replaceAll('_',' ');
+ function inspect(){
+  const r=rows.find(r=>String(r.id)===$('window').value);
+  $('surface').style.display=r?'':'none';
+  if(!r)return;
+  const p=r.present,pick=p.candidates[p.selected],prior=p.candidates[p.prior],diff=p.comparison;
+  $('decision').textContent=pick?'Use '+name(pick)+' · '+p.status:'Review · '+p.status;
+  $('options').replaceChildren();
+  for(const c of p.candidates){
+   const a=document.createElement('a');a.textContent=(c.index+1)+' · '+name(c);
+   if(c.meta?.xml)a.href=c.meta.xml;
+   line('options',[a,date(c.meta?.begin)+' to '+date(c.meta?.end),c.published||'Unknown',c.missing?c.missing+' missing':c.reason||(c===pick?'Selected':'Complete')]);
+  }
+  $('prior').textContent='Prior choice · '+(r.choice.latest==='Review'?'Review':name(prior))+(p.gain>0?' · At least '+p.gain+' days newer.':'');
+  if(p.unavailable)$('prior').textContent+=' USGS omitted '+p.unavailable+' records without downloads.';
+  if(p.evaluation)$('prior').textContent+=' Historical survey difference · '+fmt(p.evaluation.before)+' in → '+fmt(p.evaluation.after)+' in ('+p.evaluation.timing.toLowerCase()+').';
+  if(pick&&p.candidates.some(c=>c.missing&&c.start>pick.finish))$('prior').textContent+=' A later grid has gaps. Verify affected areas on site.';
+  $('difference').hidden=!diff;
+  $('detail').textContent=diff?'Source '+(diff.to+1)+' minus source '+(diff.from+1)+' · Median absolute difference '+fmt(diff.stats.median)+' in · 95th '+fmt(diff.stats.p95)+' in · Peak '+fmt(diff.stats.worst)+' in at row '+(1+Math.floor(diff.peak/65))+', column '+(1+diff.peak%65)+' from upper left.':'No second complete comparable surface for this window.';
+  if(!diff)return;
+  const ctx=$('delta').getContext('2d'),limit=Math.max(.01,diff.stats.worst);
+  diff.pixels.split(',').forEach((n,i)=>{
+   const t=Math.min(1,Math.sqrt(Math.abs(n)/100/limit));
+   ctx.fillStyle='rgb('+(n<0?[33,86,161]:[190,67,28]).map(c=>Math.round(248+(c-248)*t)).join(',')+')';
+   ctx.fillRect(i%65,Math.floor(i/65),1,1);
+  });
+  $('scale').textContent='North up · Blue lower, red higher · Square-root scale ±'+fmt(limit)+' in.';
+ }
+ function list(){
+  const matches=rows.filter(r=>filters[$('scope').value](r.present)).sort((a,b)=>Number(changed(b.present))-Number(changed(a.present))||a.state.localeCompare(b.state));
+  $('window').replaceChildren();
+  for(const r of matches)$('window').add(new Option(r.state+' · '+r.id+' · '+r.present.status,r.id));
+  if(!matches.length)$('window').add(new Option('No windows in this group',''));
+  inspect();
+ }
+ $('scope').onchange=list;$('window').onchange=inspect;list();
+}
 </script></html>

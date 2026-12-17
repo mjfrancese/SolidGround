@@ -12,7 +12,7 @@ export function referenceStatus(point,tile,review){
  return null;
 }
 
-function day(value){
+export function day(value){
  if(!/^\d{8}$/.test(value))return null;
  const d=new Date(value.slice(0,4)+'-'+value.slice(4,6)+'-'+value.slice(6)+'T00:00:00Z');
  return Number.isFinite(+d)&&d.toISOString().slice(0,10).replaceAll('-','')===value?+d/86400000:null;

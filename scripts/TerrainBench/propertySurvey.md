@@ -112,3 +112,36 @@ A missing geoid, unresolved project conflict, unconfirmed elevation reference
 or incomplete alternative metadata sends the choice to review. Keep the
 unfiltered results visible. The supplied survey project date is a proxy
 for observation time. A historical comparison cannot validate current grade.
+
+## Present-day inventory replay
+
+From the repository root, run the following after the nationwide capture.
+The first command queries The National Map and USGS elevation tiles. The
+other commands replay the local inventory offline.
+
+```powershell
+node scripts/TerrainBench/presentCapture.mjs
+node scripts/TerrainBench/nationalReport.mjs
+node scripts/TerrainBench/checkPresent.mjs
+```
+
+This is a benchmark choice for existing 65 by 65 windows. The catalog search
+covers the observation coordinate. It considers single tiles on the original
+grid, without stitching, reprojection or filling missing terrain. The capture
+reuses existing source samples and tile metadata by URL. It reads the entire
+window for additional tiles. The date shown is the catalog check in UTC.
+USGS catalog records without a download link cannot be scored.
+
+A window qualifies when all 4,225 heights are present, the vertical reference
+is supported, the grid aligns within 0.001 meter and the collection interval
+is valid. Select a unique complete source when its earliest possible date is
+later than every other qualifying end date. Overlap among the latest candidates
+leaves the choice open. Keep survey reference concerns and read failures visible.
+A sole complete tile establishes coverage only. The difference map compares
+elevations in grid order. Its signed differences include source processing
+and registration effects. Survey errors are evaluated only after selection.
+
+The independent replay checks every decision by pairwise interval comparisons,
+recalculates map peaks and percentiles, and resamples switched observations
+using grid-wide interpolation weights. The selector has no access to survey
+errors. It does not establish current ground truth.

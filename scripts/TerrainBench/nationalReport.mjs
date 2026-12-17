@@ -1,3 +1,4 @@
+import {assessWindow} from './present.mjs';
 import {referenceStatus,chooseSource,compareChoices} from './selection.mjs';
 import {sourceTrials} from './sourceTrials.mjs';
 ﻿import fs from 'node:fs';
@@ -54,6 +55,13 @@ for(const r of rows){
  r.alternateDates=windows[alt?.url];
  const issue=referenceStatus(p,r.dates,r.review);
  r.choice=chooseSource(r.date,r.dates,r.alternateDates,issue||(alt&&!r.alternateDates?'Missing alternate metadata':null));
+}
+if(fs.existsSync(root+'present')){
+ for(const r of rows){
+  const p=read('national/'+r.id+'.json');
+  const prior=r.choice.latest==='Alternate'?alternatives.get(r.id).url:r.url;
+  r.present=assessWindow(p,read('present/'+r.id+'.json'),prior,r.choice.latest==='Review'?r.choice.reason:null);
+ }
 }
 const choices=compareChoices(rows);
 const data={rows,summaries,declines,tests,choices};
