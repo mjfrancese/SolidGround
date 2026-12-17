@@ -10,7 +10,7 @@ const site = new Map(fs.readdirSync(root + 'national').map(f => {
   const p = JSON.parse(fs.readFileSync(root + 'national/' + f, 'utf8')); return [p.id, p];
 }));
 const q = (x, f) => { const s = [...x].sort((u, v) => u - v); return s[Math.min(s.length - 1, Math.floor(f * s.length))]; };
-const stats = s => [q(s.map(x => x.max), .5), q(s.map(x => x.max), .95), q(s.map(x => x.rms), .5), q(s.map(x => x.rms), .95), q(s.map(x => x.p95), .5)]
+const stats = s => (s[0].tie ? `tie max ${(q(s.map(x => x.tie.max), .5) * 100).toFixed(2)}/${(q(s.map(x => x.tie.max), .95) * 100).toFixed(2)} rms ${(q(s.map(x => x.tie.rms), .5) * 100).toFixed(2)} | ` : '') + [q(s.map(x => x.max), .5), q(s.map(x => x.max), .95), q(s.map(x => x.rms), .5), q(s.map(x => x.rms), .95), q(s.map(x => x.p95), .5)]
   .map(v => (v * 100).toFixed(2).padStart(6)).join(' ') + ` gaps ${s.reduce((t, x) => t + x.gap, 0)}`;
 console.log('budget split   n    | maxMed maxP95 rmsMed rmsP95 p95Med | field med/p95 | worse max/rms');
 for (const budget of [800, 1600]) {

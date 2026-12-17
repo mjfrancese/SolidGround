@@ -52,3 +52,21 @@ Next: build it into Core Refine as extra alternatives (rim + coverage + c25/c50/
   (8.2 s) but WORSE (held 1600 max 3.01, maxP95 7.35): grid points are cocircular, so the
   incremental triangulation resolves ties differently from the builder the scorer uses. Rejected.
 - core4: builder-based batches at 3% of offers per round: 10.1 s at 300x300. Quality pending.
+- core4 adopted and committed as bdcc789 (3% batches). Field study (509 real parcels, 1,600 cap):
+  median max 5.42 -> 4.56 cm, p95 max 25.60 -> 19.00, RMS 1.09 -> 1.05, worse max 0, gaps unchanged,
+  median run 477 -> 817 ms. The 511 dashboard stays on old points: its live Revit evidence is
+  hash-bound to them (field.mjs refuses stale evidence). New outputs: artifacts/field/site-after-bdcc789.
+
+### Trial: does the offline score predict Revit? (AmbiguityStudy, artifacts/field/ambiguity.json)
+Old points vs live Revit heights on 509 parcels: Revit median max 7.52 cm vs offline 5.42.
+RMS agrees (Revit/offline median ratio 1.04). Cause: ~10% of interior edges are cocircular ties
+on the grid, and Revit may pick the other diagonal. Taking the worse diagonal at every tie
+("tie-aware") gives median 7.98 cm and explains Revit's worst cell at 398/509 parcels
+(114 of the 175 with Revit > offline + 1 cm). Next: optimize the tie-aware score in Core.
+
+### Either-diagonal (tie-aware) scoring in Core (method-scores-tie0..tie2.json)
+Refine scores every alternative by the worse diagonal at each cocircular convex quad, and greedy
+offers use the same error. Held 1600 tie max 5.39 (pre-climb) -> 4.34 (bdcc789) -> 2.30; p95
+13.22 -> 11.00 -> 4.85. Held 800 9.96 -> 7.99 -> 4.61. Ordinary max held 1600 2.66 -> 2.28.
+RMS held 1600 0.59 -> 0.64 (trade-off). 300x300 @15000: 11.9 s. Regression test added
+(EitherDiagonalOfACocircularQuadStaysWithinTheErrorBound). Next: field rerun + ambiguity on new points.

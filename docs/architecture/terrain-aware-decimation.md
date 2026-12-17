@@ -232,6 +232,20 @@ the per-site comparison keeps whichever selection fits best. On the 515 nationwi
 survey windows no window's maximum error rose. See
 [measured results](comparison-benchmark.md#greedy-alternatives-2026-12-17).
 
+### Either-diagonal scoring (December 2026)
+
+Grid cells often fall four to a circle. Either diagonal of such a quad is a valid
+Delaunay choice, and Revit's own triangulation does not always pick the one the
+offline builder picks. On 509 field parcels the worse diagonal at every such tie
+explained Revit's worst cell at 398 parcels. The comparison therefore scores each
+alternative by the worse diagonal: every valid cell inside either triangle pair of a
+cocircular convex quad counts with the larger of its two errors. Greedy insertion
+offers cells by the same measure, so it adds the point that removes the ambiguity
+where it matters. Grids whose cells are not square skip this step; their ties are
+not cocircular in grid-index space. The reported error statistics stay those of the
+offline triangulation. See
+[measured results](comparison-benchmark.md#either-diagonal-scoring-2026-12-17).
+
 ### Synthetic rolling slope (initial correction through 7dcb4c6)
 
 The 64 by 63 regression grid in RollingSlopeCoversEveryCellAndLimitsInterpolationError uses

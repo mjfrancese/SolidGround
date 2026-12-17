@@ -34,6 +34,11 @@ if (args is ["timing", var size, var cap])
     await TimingStudy.Run(int.Parse(size, CultureInfo.InvariantCulture), int.Parse(cap, CultureInfo.InvariantCulture));
     return;
 }
+if (args is ["ambiguity", var siteDir, var resultDir])
+{
+    AmbiguityStudy.Run(siteDir, resultDir);
+    return;
+}
 if (args is ["survey"] or ["candidates"])
 {
     SurveyArchive.Run(args[0] == "candidates");

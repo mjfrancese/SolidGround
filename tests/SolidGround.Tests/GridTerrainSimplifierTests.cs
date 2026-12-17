@@ -35,6 +35,85 @@ public sealed class GridTerrainSimplifierTests
         Assert.InRange(report.MaximumAbsoluteResidual, 0d, maximumError);
     }
 
+    // Revit may resolve four cocircular retained points with either diagonal. These bounds hold for the
+    // worse diagonal at every such tie. Before tie-aware selection the same requests measured 6.97, 1.57,
+    // 1.35 and 0.65 cm on the rolling slope and 6.12 cm on the masked grid; afterward 2.25, 1.30, 0.45,
+    // 0.23 and 2.65 cm.
+    [Theory]
+    [InlineData(false, 800, 0.023)]
+    [InlineData(false, 1600, 0.0135)]
+    [InlineData(false, 2400, 0.005)]
+    [InlineData(false, 3200, 0.0025)]
+    [InlineData(true, 600, 0.027)]
+    public async Task EitherDiagonalOfACocircularQuadStaysWithinTheErrorBound(bool masked, int budget, double maximumError)
+    {
+        ElevationGrid grid = BuildGrid(63, 64, (y, x) =>
+            masked && ((y - 30) * (y - 30) + (x - 28) * (x - 28) <= 36 || (y < 20 && x >= 44))
+                ? null
+                : Math.Round(183 + 0.06 * x - 0.035 * y + 1.3 * Math.Sin(x / 8d) * Math.Cos(y / 12d), 3),
+            anchor: new Coordinate2D(449674, 4604563));
+
+        SimplificationResult result = await new GridTerrainSimplifier().SimplifyAsync(
+            grid, new SimplificationRequest(budget), TestContext.Current.CancellationToken);
+
+        Assert.InRange(EitherDiagonalMaximumError(grid, result.RetainedSamples), 0d, maximumError);
+    }
+
+    // Independent of the simplifier: the largest error at any valid cell center over the Delaunay
+    // triangulation of the retained cells and, at every cocircular convex quad, over the other diagonal.
+    private static double EitherDiagonalMaximumError(ElevationGrid grid, IReadOnlyList<TerrainSample> samples)
+    {
+        Dictionary<(double X, double Y), (int Row, int Column)> cellAt = [];
+        for (int row = 0; row < grid.RowCount; row++)
+            for (int column = 0; column < grid.ColumnCount; column++)
+            {
+                Coordinate2D center = grid.GetCellCenter(row, column);
+                cellAt[(center.X, center.Y)] = (row, column);
+            }
+        var builder = new NetTopologySuite.Triangulate.DelaunayTriangulationBuilder();
+        builder.SetSites([.. samples.Select(s => cellAt[(s.Position.X, s.Position.Y)])
+            .Select(k => new NetTopologySuite.Geometries.Coordinate(k.Column, k.Row))]);
+        var subdivision = builder.GetSubdivision();
+        double maximum = 0d;
+        void Measure((int R, int C) u, (int R, int C) v, (int R, int C) w)
+        {
+            double det = (double)(v.C - u.C) * (w.R - u.R) - (double)(w.C - u.C) * (v.R - u.R);
+            if (det == 0d) return;
+            for (int r = Math.Min(u.R, Math.Min(v.R, w.R)); r <= Math.Max(u.R, Math.Max(v.R, w.R)); r++)
+                for (int c = Math.Min(u.C, Math.Min(v.C, w.C)); c <= Math.Max(u.C, Math.Max(v.C, w.C)); c++)
+                {
+                    if (grid.GetElevation(r, c) is not double z) continue;
+                    double wv = ((c - u.C) * (double)(w.R - u.R) - (w.C - u.C) * (double)(r - u.R)) / det;
+                    double ww = ((v.C - u.C) * (double)(r - u.R) - (c - u.C) * (double)(v.R - u.R)) / det;
+                    double wu = 1d - wv - ww;
+                    if (wu < -1e-12 || wv < -1e-12 || ww < -1e-12) continue;
+                    double surface = wu * grid.GetElevation(u.R, u.C)!.Value + wv * grid.GetElevation(v.R, v.C)!.Value
+                        + ww * grid.GetElevation(w.R, w.C)!.Value;
+                    maximum = Math.Max(maximum, Math.Abs(surface - z));
+                }
+        }
+        foreach (var t in subdivision.GetTriangleVertices(false))
+            Measure(((int)t[0].Y, (int)t[0].X), ((int)t[1].Y, (int)t[1].X), ((int)t[2].Y, (int)t[2].X));
+        foreach (NetTopologySuite.Triangulate.QuadEdge.QuadEdge e in subdivision.GetPrimaryEdges(false))
+        {
+            var p = e.LNext.Dest;
+            var q = e.Sym.LNext.Dest;
+            if (subdivision.IsFrameVertex(e.Orig) || subdivision.IsFrameVertex(e.Dest)
+                || subdivision.IsFrameVertex(p) || subdivision.IsFrameVertex(q)) continue;
+            (int R, int C) a = ((int)e.Orig.Y, (int)e.Orig.X), b = ((int)e.Dest.Y, (int)e.Dest.X);
+            (int R, int C) c = ((int)p.Y, (int)p.X), d = ((int)q.Y, (int)q.X);
+            double ax = a.C - d.C, ay = a.R - d.R, bx = b.C - d.C, by = b.R - d.R, cx = c.C - d.C, cy = c.R - d.R;
+            if ((ax * ax + ay * ay) * (bx * cy - cx * by) - (bx * bx + by * by) * (ax * cy - cx * ay)
+                + (cx * cx + cy * cy) * (ax * by - bx * ay) != 0d) continue;
+            double sideA = (double)(d.C - c.C) * (a.R - c.R) - (double)(d.R - c.R) * (a.C - c.C);
+            double sideB = (double)(d.C - c.C) * (b.R - c.R) - (double)(d.R - c.R) * (b.C - c.C);
+            if (sideA * sideB >= 0d) continue;
+            Measure(c, d, a);
+            Measure(c, d, b);
+        }
+        return maximum;
+    }
+
     // Greedy alternatives (December 2026) on rolling terrain with a hole and a notch. Before them the same
     // request measured 6.12 cm maximum and 1.62 cm RMS; afterward 2.93 cm and 0.93 cm. Every cell beside
     // missing data stays retained, so no triangle bridges the hole or the notch.

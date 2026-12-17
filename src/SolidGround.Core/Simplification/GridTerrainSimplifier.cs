@@ -257,17 +257,19 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
     private static Selection Refine(ElevationGrid grid, List<Candidate> structural,
         List<Candidate> coverage, List<Candidate> ranked, List<Candidate> original, CancellationToken token)
     {
-        TerrainErrorReport Score(Selection selection)
+        TerrainErrorReport Analyze(Selection selection)
         {
             token.ThrowIfCancellationRequested();
             return TerrainErrorAnalyzer.Analyze(grid, selection.All.Select(c => ToSample(grid, c)), grid.VerticalReference.Unit);
         }
 
+        Fit Score(Selection selection) => Fit.Of(grid, selection, Analyze(selection));
+
         Selection start = new(structural, coverage, original);
         var baseline = Score(start);
         // Differences below a nanometer are floating-point noise, not a better surface.
         const double tolerance = 1e-9;
-        if (baseline.MaximumAbsoluteResidual <= tolerance && baseline.UncoveredCellCount == 0) return start;
+        if (baseline.Maximum <= tolerance && baseline.Gaps == 0) return start;
 
         int total = start.Count;
         List<Func<Selection>> builders = [() => new(structural, coverage, Batched())];
@@ -292,7 +294,7 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
 
         // The alternatives are independent. Build and score them in parallel; the array keeps list order,
         // so the choice below does not depend on thread timing.
-        var alternatives = new (Selection Selection, TerrainErrorReport Report)[builders.Count];
+        var alternatives = new (Selection Selection, Fit Report)[builders.Count];
         try
         {
             Parallel.For(0, builders.Count, new ParallelOptions { CancellationToken = token }, i =>
@@ -307,20 +309,19 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
             throw;
         }
 
-        int fewestGaps = alternatives.Min(a => a.Report.UncoveredCellCount);
-        if (fewestGaps < baseline.UncoveredCellCount)
+        int fewestGaps = alternatives.Min(a => a.Report.Gaps);
+        if (fewestGaps < baseline.Gaps)
         {
-            return alternatives.Where(a => a.Report.UncoveredCellCount == fewestGaps)
-                .OrderBy(a => a.Report.MaximumAbsoluteResidual).ThenBy(a => a.Report.RootMeanSquareResidual).First().Selection;
+            return alternatives.Where(a => a.Report.Gaps == fewestGaps)
+                .OrderBy(a => a.Report.Maximum).ThenBy(a => a.Report.Rms).First().Selection;
         }
 
         return alternatives
-            .Where(a => a.Report.UncoveredCellCount == baseline.UncoveredCellCount
-                && a.Report.MaximumAbsoluteResidual <= baseline.MaximumAbsoluteResidual + tolerance
-                && a.Report.RootMeanSquareResidual <= baseline.RootMeanSquareResidual + tolerance
-                && (a.Report.MaximumAbsoluteResidual < baseline.MaximumAbsoluteResidual - tolerance
-                    || a.Report.RootMeanSquareResidual < baseline.RootMeanSquareResidual - tolerance))
-            .OrderBy(a => a.Report.MaximumAbsoluteResidual).ThenBy(a => a.Report.RootMeanSquareResidual)
+            .Where(a => a.Report.Gaps == baseline.Gaps
+                && a.Report.Maximum <= baseline.Maximum + tolerance
+                && a.Report.Rms <= baseline.Rms + tolerance
+                && (a.Report.Maximum < baseline.Maximum - tolerance || a.Report.Rms < baseline.Rms - tolerance))
+            .OrderBy(a => a.Report.Maximum).ThenBy(a => a.Report.Rms)
             .Select(a => a.Selection).FirstOrDefault() ?? start;
 
         List<Candidate> Batched()
@@ -329,7 +330,7 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
             HashSet<Candidate> taken = [.. coverage, .. refined];
             while (refined.Count < original.Count)
             {
-                var seed = Score(new(structural, coverage, refined));
+                var seed = Analyze(new(structural, coverage, refined));
                 int remaining = original.Count - refined.Count;
                 int batch = remaining <= 32 ? remaining : (remaining * 2 / 3);
                 double[,] error = new double[grid.RowCount, grid.ColumnCount];
@@ -366,6 +367,84 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
         return false;
     }
 
+    /// <summary>
+    /// Error of a selection as Revit may build it. Coverage comes from <see cref="TerrainErrorAnalyzer"/>.
+    /// Each measured cell's error is raised to the worse of the two diagonals wherever four retained points
+    /// are cocircular, because either diagonal is a valid Delaunay choice and Revit may pick the other one.
+    /// </summary>
+    private sealed record Fit(int Gaps, double Maximum, double Rms)
+    {
+        public static Fit Of(ElevationGrid grid, Selection selection, TerrainErrorReport report)
+        {
+            var builder = new NetTopologySuite.Triangulate.DelaunayTriangulationBuilder();
+            builder.SetSites([.. selection.All.Select(c => new NetTopologySuite.Geometries.Coordinate(c.Column, c.Row))]);
+            var raised = new double[grid.RowCount, grid.ColumnCount];
+            foreach (var t in AlternateTriangles(grid, builder.GetSubdivision()))
+            {
+                VisitCells(grid, t.A, t.B, t.D, (r, c, e) => raised[r, c] = Math.Max(raised[r, c], e));
+            }
+
+            double maximum = 0d, squares = 0d;
+            foreach (CellResidual m in report.Measurements)
+            {
+                double e = Math.Max(Math.Abs(m.SignedResidual), raised[m.Row, m.Column]);
+                maximum = Math.Max(maximum, e);
+                squares += e * e;
+            }
+            return new Fit(report.UncoveredCellCount, maximum,
+                report.Measurements.Count == 0 ? 0d : Math.Sqrt(squares / report.Measurements.Count));
+        }
+    }
+
+    // Visit every valid cell center inside or on triangle (a, b, d) of retained cells with its absolute
+    // difference from the planar interpolation. Cells are (Row, Column); degenerate triangles are skipped.
+    private static void VisitCells(ElevationGrid grid, (int R, int C) a, (int R, int C) b, (int R, int C) d, Action<int, int, double> visit)
+    {
+        double det = (double)(b.C - a.C) * (d.R - a.R) - (double)(d.C - a.C) * (b.R - a.R);
+        if (det == 0d) return;
+        double za = grid.GetElevation(a.R, a.C)!.Value, zb = grid.GetElevation(b.R, b.C)!.Value, zd = grid.GetElevation(d.R, d.C)!.Value;
+        for (int r = Math.Min(a.R, Math.Min(b.R, d.R)); r <= Math.Max(a.R, Math.Max(b.R, d.R)); r++)
+        {
+            for (int c = Math.Min(a.C, Math.Min(b.C, d.C)); c <= Math.Max(a.C, Math.Max(b.C, d.C)); c++)
+            {
+                if (grid.GetElevation(r, c) is not double z) continue;
+                double wb = ((c - a.C) * (double)(d.R - a.R) - (d.C - a.C) * (double)(r - a.R)) / det;
+                double wd = ((b.C - a.C) * (double)(r - a.R) - (c - a.C) * (double)(b.R - a.R)) / det;
+                double wa = 1d - wb - wd;
+                if (wa < -1e-12 || wb < -1e-12 || wd < -1e-12) continue;
+                visit(r, c, Math.Abs(z - (wa * za + wb * zb + wd * zd)));
+            }
+        }
+    }
+
+    // For every interior edge whose two triangles have four cocircular corners, yield the two triangles
+    // of the other diagonal. Grid indices are small integers, so the in-circle test is exact. Index space
+    // matches real space only for square cells; other grids yield nothing.
+    private static IEnumerable<((int R, int C) A, (int R, int C) B, (int R, int C) D)> AlternateTriangles(
+        ElevationGrid grid, NetTopologySuite.Triangulate.QuadEdge.QuadEdgeSubdivision subdivision)
+    {
+        if (grid.CellSizeX != grid.CellSizeY) yield break;
+        foreach (NetTopologySuite.Triangulate.QuadEdge.QuadEdge e in subdivision.GetPrimaryEdges(false))
+        {
+            var p = e.LNext.Dest;
+            var q = e.Sym.LNext.Dest;
+            if (subdivision.IsFrameVertex(e.Orig) || subdivision.IsFrameVertex(e.Dest)
+                || subdivision.IsFrameVertex(p) || subdivision.IsFrameVertex(q)) continue;
+            (int R, int C) a = ((int)e.Orig.Y, (int)e.Orig.X), b = ((int)e.Dest.Y, (int)e.Dest.X);
+            (int R, int C) c = ((int)p.Y, (int)p.X), d = ((int)q.Y, (int)q.X);
+            double ax = a.C - d.C, ay = a.R - d.R, bx = b.C - d.C, by = b.R - d.R, cx = c.C - d.C, cy = c.R - d.R;
+            double inCircle = (ax * ax + ay * ay) * (bx * cy - cx * by) - (bx * bx + by * by) * (ax * cy - cx * ay)
+                + (cx * cx + cy * cy) * (ax * by - bx * ay);
+            if (inCircle != 0d) continue;
+            // The other diagonal must cross this edge, or the quad is not convex.
+            double sideA = (double)(d.C - c.C) * (a.R - c.R) - (double)(d.R - c.R) * (a.C - c.C);
+            double sideB = (double)(d.C - c.C) * (b.R - c.R) - (double)(d.R - c.R) * (b.C - c.C);
+            if (sideA * sideB >= 0d) continue;
+            yield return (c, d, a);
+            yield return (c, d, b);
+        }
+    }
+
     // Greedy insertion on the offline Delaunay triangulation. Each round finds the worst cell
     // from the pool inside every triangle and inserts the worst 3% of those (at least one).
     // Each round rebuilds the triangulation with the same builder the error analyzer uses:
@@ -399,29 +478,27 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
             token.ThrowIfCancellationRequested();
             var builder = new NetTopologySuite.Triangulate.DelaunayTriangulationBuilder();
             builder.SetSites([.. points.Select(p => new NetTopologySuite.Geometries.Coordinate(p.Column, p.Row))]);
-            var worst = new Dictionary<(int Row, int Column), double>();
+            var subdivision = builder.GetSubdivision();
             // Raw triangle coordinates avoid building a polygon per triangle on every round.
-            foreach (NetTopologySuite.Geometries.Coordinate[] v in builder.GetSubdivision().GetTriangleCoordinates(false))
+            List<(int R, int C)[]> triangles = [.. subdivision.GetTriangleCoordinates(false)
+                .Select(v => new[] { ((int)v[0].Y, (int)v[0].X), ((int)v[1].Y, (int)v[1].X), ((int)v[2].Y, (int)v[2].X) })];
+            var error = new double[rows, columns];
+            void Raise(int r, int c, double e)
             {
-                (int R, int C) a = ((int)v[0].Y, (int)v[0].X), b = ((int)v[1].Y, (int)v[1].X), d = ((int)v[2].Y, (int)v[2].X);
-                double det = (double)(b.C - a.C) * (d.R - a.R) - (double)(d.C - a.C) * (b.R - a.R);
-                if (det == 0d) continue;
-                double za = grid.GetElevation(a.R, a.C)!.Value, zb = grid.GetElevation(b.R, b.C)!.Value, zd = grid.GetElevation(d.R, d.C)!.Value;
+                if (!taken[r, c] && eligible[r, c] is not null && e > error[r, c]) error[r, c] = e;
+            }
+            foreach (var t in triangles) VisitCells(grid, t[0], t[1], t[2], Raise);
+            foreach (var t in AlternateTriangles(grid, subdivision)) VisitCells(grid, t.A, t.B, t.D, Raise);
+
+            var worst = new Dictionary<(int Row, int Column), double>();
+            foreach (var t in triangles)
+            {
                 double largest = 0d;
                 (int Row, int Column) at = default;
-                for (int r = Math.Min(a.R, Math.Min(b.R, d.R)); r <= Math.Max(a.R, Math.Max(b.R, d.R)); r++)
+                VisitCells(grid, t[0], t[1], t[2], (r, c, _) =>
                 {
-                    for (int col = Math.Min(a.C, Math.Min(b.C, d.C)); col <= Math.Max(a.C, Math.Max(b.C, d.C)); col++)
-                    {
-                        if (taken[r, col] || eligible[r, col] is not Candidate cell) continue;
-                        double wb = ((col - a.C) * (double)(d.R - a.R) - (d.C - a.C) * (double)(r - a.R)) / det;
-                        double wd = ((b.C - a.C) * (double)(r - a.R) - (col - a.C) * (double)(b.R - a.R)) / det;
-                        double wa = 1d - wb - wd;
-                        if (wa < -1e-12 || wb < -1e-12 || wd < -1e-12) continue;
-                        double error = Math.Abs(cell.Elevation - (wa * za + wb * zb + wd * zd));
-                        if (error > largest) { largest = error; at = (r, col); }
-                    }
-                }
+                    if (error[r, c] > largest) { largest = error[r, c]; at = (r, c); }
+                });
                 if (largest > 0d && (!worst.TryGetValue(at, out double prior) || prior < largest)) worst[at] = largest;
             }
 

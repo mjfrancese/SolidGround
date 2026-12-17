@@ -354,6 +354,37 @@ A synthetic 300 by 300 grid at the 15,000 default took 10.2 s instead of 5.7 s
 (200 by 200: 8.2 s instead of 3.8 s) on a 24-core workstation. Grids within the
 budget keep every cell and skip this work. Revit can still triangulate differently.
 
+## Either-diagonal scoring, 2026-12-17
+
+Revit does not always choose the offline diagonal at a cocircular quad. An offline
+study of 509 field parcels at the 1,600 cap compared the native Revit heights of
+each created toposolid with the offline triangulation of the same points (before
+this change): median maximum error 7.52 cm in Revit against 5.42 cm offline, while
+RMS agreed (median ratio 1.04). Taking the worse diagonal at every exact tie gave a
+median of 7.98 cm and placed Revit's worst cell inside an ambiguous quad at 398 of
+509 parcels. The
+[selection now scores that worse diagonal](terrain-aware-decimation.md#either-diagonal-scoring-december-2026).
+
+The same 515 windows, median and 95th percentile of the either-diagonal maximum,
+in centimeters. "Before" is the curvature selection before the greedy alternatives;
+"greedy" is the previous section's result.
+
+| Budget | Windows | Before | Greedy | Either-diagonal | Ordinary max, greedy -> now | Median RMS, greedy -> now |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 800 | all 515 | 9.89 / 22.80 | 7.76 / 19.43 | 5.02 / 11.05 | 5.52 -> 4.95 | 1.48 -> 1.44 |
+| 800 | held-out 104 | 9.96 / 21.83 | 7.99 / 16.86 | 4.61 / 9.42 | 5.23 -> 4.59 | 1.48 -> 1.33 |
+| 1,600 | all 515 | 5.74 / 14.23 | 4.76 / 12.13 | 2.40 / 5.97 | 2.87 -> 2.39 | 0.66 -> 0.67 |
+| 1,600 | held-out 104 | 5.39 / 13.22 | 4.34 / 11.00 | 2.30 / 4.85 | 2.66 -> 2.28 | 0.59 -> 0.64 |
+
+The ordinary maximum also fell, because removing ties removes most large errors.
+Against the earliest selection no window's either-diagonal maximum rose: the
+acceptance rule never accepts a worse one. Against the greedy result it rose in some
+windows (129 of 515 at 800), and median RMS rose slightly on the held-out windows at
+1,600; the rule trades a little RMS for a surface Revit cannot triangulate badly.
+Error at the survey coordinate is unchanged. The synthetic 300 by 300 grid at the
+15,000 default took 11.9 s (10.2 s before). A live Revit rerun of the field parcels
+with the new points has not been made yet.
+
 ### Source agreement by ground cover
 
 Bilinear 1 m source heights at the survey coordinates read higher than surveyed
