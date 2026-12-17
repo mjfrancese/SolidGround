@@ -411,7 +411,9 @@ to 3.56 cm, the 95th percentile from 16.14 cm to 15.75 cm, and median RMS from 1
 1.04 cm. Uncovered centers were unchanged. The worse-diagonal bound now equals the offline
 maximum at the median and 95th percentile (3.56 cm and 15.75 cm, from 7.98 cm and 31.36 cm
 before December). Median run time per parcel rose from 925 ms to 1,430 ms. The synthetic
-300 by 300 grid at the 15,000 default took 14.7 s.
+300 by 300 grid at the 15,000 default took 14.7 s. Ranking the batched reconstruction's
+cells on a plain triangle raster instead of the full analyzer left every national result
+and all but four parcels unchanged, and cut those times to 1,262 ms and 11.8 s.
 
 Exchanging every alternative rather than the best three was slightly better on the 40-parcel
 sample but took 20.7 s on the same grid. Thirty exchange rounds gave the same result as twelve.

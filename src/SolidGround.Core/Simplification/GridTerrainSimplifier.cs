@@ -364,11 +364,18 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
             HashSet<Candidate> taken = [.. coverage, .. refined];
             while (refined.Count < original.Count)
             {
-                var seed = Analyze(new(structural, coverage, refined));
+                token.ThrowIfCancellationRequested();
                 int remaining = original.Count - refined.Count;
                 int batch = remaining <= 32 ? remaining : (remaining * 2 / 3);
+                // Residuals on the plain triangulation; cells the analyzer would leave uncovered may also rank.
                 double[,] error = new double[grid.RowCount, grid.ColumnCount];
-                foreach (var m in seed.Measurements) error[m.Row, m.Column] = Math.Abs(m.SignedResidual);
+                var builder = new NetTopologySuite.Triangulate.DelaunayTriangulationBuilder();
+                builder.SetSites([.. structural.Concat(coverage).Concat(refined).Select(c => new NetTopologySuite.Geometries.Coordinate(c.Column, c.Row))]);
+                foreach (var v in builder.GetSubdivision().GetTriangleCoordinates(false))
+                {
+                    VisitCells(grid, ((int)v[0].Y, (int)v[0].X), ((int)v[1].Y, (int)v[1].X), ((int)v[2].Y, (int)v[2].X),
+                        (r, c, e) => error[r, c] = e);
+                }
                 // Stable ordering preserves curvature priority on equal residuals.
                 // Separate additions in each batch. Adjacent errors often belong to the
                 // same triangle and may disappear when its highest-error cell is inserted.

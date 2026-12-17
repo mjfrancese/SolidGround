@@ -11,11 +11,14 @@ is the held-out comparison split (same as nationalReport).
 |---|---|---|---|
 | 1 | Greedy insertion prototype | done | loses alone on max, wins RMS; portfolio wins all |
 | 2 | Tune greedy batch size / seed set | done | 1% batches, corner seeds; seed share trades max vs RMS |
-| 3 | Make the winner the default if it wins on both measures and on the held-out split | queued | |
-| 4 | Budget-vs-error curve: is the 15,000 default / 1,600 trial on the knee? | queued | |
+| 3 | Make the winner the default if it wins on both measures and on the held-out split | done | bdcc789, 3cbc28f, 763b9f2 |
+| 4 | Budget-vs-error curve: is the 15,000 default / 1,600 trial on the knee? | not applicable | parcels under 15,000 cells keep every cell; the default sits just under Revit's own ~20,000 threshold, so more points always help and the default is set by AGENTS.md |
 | 5 | Source smoothing | rejected | no held-out gain; VVA +5 cm bias documented |
-| 6 | Systematic vertical bias by cover / project (report only unless evidence-backed) | queued | |
-| 7 | Edge handling: window edge triangles vs interior error | queued | |
+| 6 | Systematic vertical bias by cover / project (report only unless evidence-backed) | done | documented in comparison-benchmark.md; no correction |
+| 7 | Edge handling: window edge triangles vs interior error | done | lean and thin rims + error-driven insertion; staircase rims need every cell under the coverage rule |
+| 8 | Either-diagonal (Revit tie) scoring | done | 3cbc28f |
+| 9 | Exchange + thin rim | done | 763b9f2 |
+| 10 | Batched refine on a plain triangle raster (speed) | done | 300x300 14.7 -> 11.8 s; field 1,430 -> 1,262 ms; accuracy unchanged |
 
 ## Trial notes
 
@@ -96,3 +99,9 @@ ex3: exchange only the best 3 alternatives (+ thin): 14.7 s at 300x300; national
 - ex3 national vs ex2: held 800 tie 4.45 -> 4.02, held 1600 2.19 -> 2.13, RMS lower on every split.
   Field (509): max med 3.63 -> 3.56, p95 15.97 -> 15.75, RMS 1.06 -> 1.04, gaps same; 1,430 ms median.
   Worse-diagonal bound = offline max (ambiguity-after-ex3.json). Adopted.
+
+### Speed: batched refine without the analyzer (method-scores-ex4.json, site-after-ex4)
+Batched ran the full analyzer ~8 times in sequence only to read residuals and was the critical path.
+A plain triangle raster gives identical national results, 4 of 509 parcels changed trivially.
+Remaining time is the analyzer in each Score (about 1.4 s at 300x300); an exact grid-space
+replacement is possible but would duplicate a shared accuracy component for speed only. Not done.
