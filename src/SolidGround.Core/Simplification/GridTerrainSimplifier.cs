@@ -258,8 +258,8 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
     // Compare the original selection with same-size alternatives on the offline triangulation:
     // a batched reconstruction from measured residuals, greedy insertion that keeps the boundary
     // and coverage picks, and lean greedy insertion that keeps only the rim on the grid edge and
-    // around missing data. Every rim cell stays: Revit triangulates the parcel outline's own vertices
-    // with the points, so a rim run without points lets an outline vertex pull cells far off.
+    // around missing data. Every rim cell stays: Revit joins the parcel outline's stations to the points,
+    // which the offline triangulation does not model, and live runs measured lower error with the rim kept.
     // Prefer fewer uncovered centers. At equal coverage accept a replacement only when neither
     // maximum nor RMS rises; then prefer the lowest maximum, then the lowest RMS.
     // The best few alternatives also compete after exchanging interior points to lower their error.

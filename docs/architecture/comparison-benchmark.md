@@ -422,29 +422,35 @@ sample but took 20.7 s on the same grid. Thirty exchange rounds gave the same re
 
 The field study's probe add-in built all 509 parcels in Revit 27.4.0.31 at 1,600 and
 15,000 points. Each parcel was built in a disposable project and rolled back, and Revit's
-own mesh heights were measured at every valid cell. A five-parcel pilot of the code above
-found two parcels meters off: 11.25 m on parcel 002 and 6.60 m on 004, against 0.52 m and
-0.12 m before the climb. Revit adds the parcel outline's own vertices and extrapolates
-their heights from the points, and the climb had freed rim runs on the edge of the
-cropped grid. The fix keeps every grid-edge and missing-data rim cell; see
+own mesh heights were compared with every valid cell. The probe follows the shipped
+parcel path: `TerrainCut` divides the outline into stations no longer than the grid
+pitch and sets each one's height from the source grid (see
+[native site drawings](native-site-drawings.md)), so no outline vertex keeps a height
+Revit guessed.
+
+A first run used an older probe that skipped `TerrainCut`. There Revit extrapolated
+the outline's heights, and parcels 002 and 004 came out 11.25 m and 6.60 m off. The
+shipped add-in never builds a parcel that way, but the same run led to keeping every
+grid-edge and missing-data rim cell; see
 [the design note](terrain-aware-decimation.md#exchange-and-the-withdrawn-thin-rim-december-2026).
-All 1,018 builds then passed Revit's vertex verification, with no failures.
+On the shipped path that change also helps, because Revit's edge triangles join the
+outline stations, which the offline triangulation does not include.
 
-Revit-measured maximum over every valid cell, old points (before the climb) against the
-fixed points, in centimeters:
+Revit-measured maximum over every valid cell on the shipped path, in centimeters. All
+1,018 builds passed Revit's vertex verification.
 
-| Budget | Median | 95th percentile | Median RMS | Uncovered | Parcels over 0.5 m |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 1,600 | 7.52 -> 4.69 | 30.73 -> 17.91 | 1.18 -> 1.08 | 0 -> 0 | 11 -> 5 |
-| 15,000 | 0.05 -> 0.05 | 2.94 -> 1.77 | 0.00 -> 0.00 | 0 -> 0 | 0 -> 0 |
+| Points | Median | 95th percentile | Median RMS | Uncovered | Parcels over 0.5 m |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before the climb (1,600) | 7.43 | 28.90 | 1.16 | 0 | 5 |
+| Climb, rim cells freed (1,600) | 4.98 | 19.23 | 1.09 | 0 | 3 |
+| Climb, every rim cell kept (1,600) | 4.66 | 17.06 | 1.06 | 0 | 2 |
+| Every rim cell kept (15,000) | 0.00 | 0.02 | 0.00 | 0 | 0 |
 
-At 1,600 points seven parcels rose by more than 1 cm. Parcel 115 rose from 8.8 cm to
-5.63 m: an outline vertex at the end of a one-cell strip of rim lost the interior point
-that had shielded it. That hazard predates the climb; before it, parcels 131 (2.07 m), 491
-(2.64 m), 344 (1.24 m) and 505 (1.18 m) were affected. Parcel 511, whose rim exceeds the
-budget, measured 3.38 m both times. Giving Revit a point at every outline vertex, with a
-height from the grid, would remove the extrapolation; that is a change to the Revit
-pipeline and was not made.
+The pre-climb row is the field dashboard's run of 503 parcels; the others cover all 509.
+Keeping the rim cells lowered the maximum on 216 parcels and raised it by more than
+0.1 mm on 118, by at most 5.1 cm (parcel 229). It removed parcel 203's 1.07 m error.
+The two parcels still over 0.5 m are 505, over 0.5 m before the climb too, and 511,
+whose rim needs more than 1,600 points.
 
 Offline, the fix costs a little of the climb's gain. Field median maximum at 1,600 points
 is 3.65 cm (3.55 cm before the fix, 5.42 cm before the climb), the 95th percentile 15.98 cm

@@ -252,16 +252,15 @@ offline triangulation. See
 On 508 field parcels the rim used a median of 23% of a 1,600-point budget. Three thin
 alternatives once fixed only the rim's convex corners, freeing straight runs for the
 terrain. They, and the lean alternatives' freeing of grid-edge cells, were withdrawn
-the same day after a live Revit 2027 run. Revit adds the parcel outline's own vertices
-to the surface and extrapolates their heights from the points. Where a rim run had no
-points, an outline vertex took a height far off and pulled cells inside the parcel
-with it. The worst case was 11.25 m on field parcel 002, whose rim on the cropped
-grid's edge had lost a straight run of points. The offline triangulation covered those
-cells, so only Revit showed the fault. Every cell on the grid edge or beside missing
-data now keeps its point; `EveryParcelRimCellKeepsItsPoint` and
-`EveryGridEdgeCellStaysWithinABudgetThatCoversThem` check this. An outline vertex can
-still take a wrong height near a thin strip of rim, as it could before December; see
-[the live check](comparison-benchmark.md#live-revit-check-2026-12-17).
+the same day after live Revit 2027 runs. A grid cropped to its parcel has the outline
+along its edge. Revit's edge triangles join the outline stations that `TerrainCut`
+adds with grid heights, which the offline triangulation does not model, so a rim run
+without points can leave Revit's surface far from the cells the offline check counted
+as covered. On the shipped path, keeping every rim cell lowered the 1,600-point 95th
+percentile maximum from 19.23 cm to 17.06 cm and removed a 1.07 m error on field parcel
+203. Every cell on the grid edge or beside missing data now keeps its point;
+`EveryParcelRimCellKeepsItsPoint` and `EveryGridEdgeCellStaysWithinABudgetThatCoversThem`
+check this. See [the live check](comparison-benchmark.md#live-revit-check-2026-12-17).
 
 After every alternative is scored, the three best by coverage, maximum and RMS are
 each improved by exchange. A round removes the k interior points whose heights a

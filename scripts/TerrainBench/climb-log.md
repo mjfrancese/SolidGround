@@ -19,8 +19,8 @@ is the held-out comparison split (same as nationalReport).
 | 8 | Either-diagonal (Revit tie) scoring | done | 3cbc28f |
 | 9 | Exchange + thin rim | exchange kept; thin rim withdrawn | 763b9f2; live Revit rim fix |
 | 10 | Batched refine on a plain triangle raster (speed) | done | 300x300 14.7 -> 11.8 s; field 1,430 -> 1,262 ms; accuracy unchanged |
-| 11 | Live Revit 2027 check of the new points | done | found and fixed the rim regression; see below |
-| 12 | Outline vertices Revit extrapolates (pre-existing) | open, needs a product decision | 5 of 509 parcels over 0.5 m in Revit (11 before the climb) |
+| 11 | Live Revit 2027 check of the new points | done | shipped path: 1,600-pt p95 28.90 -> 17.06 cm; rim cells kept; see below |
+| 12 | Grid heights at every outline vertex | already shipped | `TerrainCut` (f56f048) sets every parcel outline station from the grid; the first probe skipped it |
 
 ## Trial notes
 
@@ -108,19 +108,12 @@ A plain triangle raster gives identical national results, 4 of 509 parcels chang
 Remaining time is the analyzer in each Score (about 1.4 s at 300x300); an exact grid-space
 replacement is possible but would duplicate a shared accuracy component for speed only. Not done.
 
-### Live Revit 2027 check (2026-12-17, artifacts/fieldlive)
-The probe add-in from the field study built each of the 509 parcels at 1,600 and 15,000 points in a
-disposable Revit 27.4.0.31 project, rolled back each one, and wrote Revit's own mesh heights. The first
-pilot (parcels 1-5, code b59b47d) found parcel 002 at 11.25 m and 004 at 6.60 m, against 0.52 m and
-0.12 m before the climb; Revit added 23 and 180 vertices of its own. Revit triangulates the parcel
-outline's vertices with the points and extrapolates their heights. Where a rim run had no points, an
-outline vertex pulled interior cells far off. The simplifier's grid is cropped to the parcel, so the
-outline runs along the grid edge, and the lean alternatives (bdcc789) had freed grid-edge cells there.
-The thin rim (763b9f2) freed rim runs the same way. Fix: every grid-edge and missing-data rim cell stays,
-and the thin rim is gone. The offline coverage check cannot see this: the cells were covered.
-Revit-measured result for all 509 parcels, old points vs fixed new points, max over every valid cell (cm):
-see comparison-benchmark.md. Parcel 115 is the one new outlier (8.8 cm -> 5.63 m): an outline
-vertex at a one-cell strip of rim lost the interior point that happened to shield it. That vertex
-hazard existed before the climb (131: 2.07 m, 491: 2.64 m, 344: 1.24 m, 505: 1.18 m). Supplying each
-outline vertex to Revit as a point with a grid height would remove it; that changes the Revit pipeline
-and is left for a product decision.
+### Live Revit 2027 check (2026-12-17, artifacts/fieldlive, artifacts/fieldb59)
+The first probe (artifacts/field/Probe.cs) skipped `TerrainCut`, which the shipped parcel path uses to set
+every outline station from the grid. On that probe Revit extrapolated outline heights and the pilot found
+parcel 002 at 11.25 m; that led to 8e50318 (every grid-edge and missing-data rim cell stays, thin rim gone).
+The corrected probe (artifacts/field/CutProbe.cs) builds each parcel the shipped way. 1,600 points, max over
+every valid cell, median / p95 / parcels over 0.5 m: before the climb 7.43 / 28.90 cm / 5 (edge6, 503
+parcels); b59b47d 4.98 / 19.23 / 3 (203, 505, 511); 8e50318 4.66 / 17.06 / 2 (505, 511). At 15,000 points
+p95 is 0.02 cm. So 8e50318 is kept on the shipped path's own evidence: 216 parcels better, 118 worse (worst
++5.1 cm, 229), 203 from 1.07 m to 3 cm.
