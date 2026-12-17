@@ -85,7 +85,10 @@ internal static class FieldStudy
         var bundle = TerrainExportBundleRenderer.Render(run.Payload, code);
         var read = TerrainExportBundleReader.Read(bundle.DocumentBytes.Span, bundle.PointsBytes.Span);
         var retained = read.Samples.Select(a => new TerrainSample(read.Provenance.LocalFrame.ToSource(a.Position))).ToList();
-        var report = TerrainErrorAnalyzer.Analyze(clip, retained, LengthUnit.Meter);
+        // Score the surface Revit builds: retained points plus the terrain-cut outline stations.
+        var outline = CutStudy.Outline(boundary, frame);
+        var stations = CutStudy.Stations(outline, grid, frame);
+        var report = TerrainErrorAnalyzer.Analyze(clip, retained, outline, stations, frame, LengthUnit.Meter);
         if (report.ComparedCellCount + report.UncoveredCellCount != clip.RetainedElevationCount)
             throw new InvalidDataException("Unaccounted valid cells.");
         var map = new double?[w * h];
@@ -108,7 +111,7 @@ internal static class FieldStudy
         File.WriteAllBytes(output + ".standard.solidground.json", standardBundle.DocumentBytes.Span);
         File.WriteAllBytes(output + ".standard.points.csv", standardBundle.PointsBytes.Span);
         var control = ReferenceEquals(full, run) ? report : TerrainErrorAnalyzer.Analyze(clip,
-            full.Payload.Samples.Select(a => new TerrainSample(frame.ToSource(a.Position))), LengthUnit.Meter);
+            full.Payload.Samples.Select(a => new TerrainSample(frame.ToSource(a.Position))), outline, stations, frame, LengthUnit.Meter);
         File.WriteAllText(output + ".json", JsonSerializer.Serialize(new {
             code, state = j.GetProperty("state").GetString(), w, h, source, map, epsg,
             outline = shell.Coordinates.Select(p => new[] { p.X - x, h - (p.Y - y) }),

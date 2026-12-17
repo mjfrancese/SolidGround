@@ -5,8 +5,11 @@ using NetTopologySuite.Operation.Union;
 using NetTopologySuite.Triangulate;
 using System.Collections.ObjectModel;
 using SolidGround.Core.Clipping;
+using SolidGround.Core.Exports;
 using SolidGround.Core.Geometry;
+using SolidGround.Core.Processing;
 using SolidGround.Core.Terrain;
+using SolidGround.Core.Transformations;
 using SolidGround.Core.Units;
 using NtsGeometry = NetTopologySuite.Geometries.Geometry;
 
@@ -66,6 +69,118 @@ public static class TerrainErrorAnalyzer
     {
         ArgumentNullException.ThrowIfNull(clippedGrid);
         return AnalyzeCore(clippedGrid.Grid, clippedGrid.GetCellStatuses(), retainedSamples, reportUnit, requireExactElevation: true);
+    }
+
+    /// <summary>
+    /// Scores the surface a host builds with a terrain cut: the exact retained samples plus the outline stations
+    /// (<see cref="TerrainCutStations"/>, in <paramref name="frame"/>'s local units) are triangulated together, and
+    /// only triangles inside <paramref name="outline"/> count, as the host's sketch limits its surface. Stations
+    /// without a height, or within a millionth of a cell of an earlier vertex, add no vertex. Measures every valid
+    /// cell of the clip.
+    /// </summary>
+    public static TerrainErrorReport Analyze(
+        GridClipResult clippedGrid,
+        IEnumerable<TerrainSample> retainedSamples,
+        LocalBoundary outline,
+        IEnumerable<TerrainCutStation> stations,
+        LocalCoordinateFrame frame,
+        LengthUnit reportUnit)
+    {
+        ArgumentNullException.ThrowIfNull(clippedGrid);
+        return AnalyzeCut(clippedGrid.Grid, clippedGrid.GetCellStatuses(), retainedSamples, outline, stations, frame, reportUnit);
+    }
+
+    /// <summary>The terrain-cut surface of the other overload, measured against every valid cell of <paramref name="grid"/>.</summary>
+    public static TerrainErrorReport Analyze(
+        ElevationGrid grid,
+        IEnumerable<TerrainSample> retainedSamples,
+        LocalBoundary outline,
+        IEnumerable<TerrainCutStation> stations,
+        LocalCoordinateFrame frame,
+        LengthUnit reportUnit)
+    {
+        ArgumentNullException.ThrowIfNull(grid);
+        return AnalyzeCut(grid, ValidStatuses(grid), retainedSamples, outline, stations, frame, reportUnit);
+    }
+
+    private static TerrainErrorReport AnalyzeCut(
+        ElevationGrid grid,
+        GridCellStatus[,] statuses,
+        IEnumerable<TerrainSample> retainedSamples,
+        LocalBoundary outline,
+        IEnumerable<TerrainCutStation> stations,
+        LocalCoordinateFrame frame,
+        LengthUnit reportUnit)
+    {
+        ArgumentNullException.ThrowIfNull(retainedSamples);
+        ArgumentNullException.ThrowIfNull(outline);
+        ArgumentNullException.ThrowIfNull(stations);
+        ArgumentNullException.ThrowIfNull(frame);
+        _ = LengthConverter.MetersPerUnit(reportUnit);
+        Dictionary<CoordinateKey, Cell> cells = BuildCells(grid, statuses, out SupportDomain support);
+        GeometryFactory factory = support.Factory;
+        double tolerance = Math.Max(grid.CellSizeX, grid.CellSizeY) * 1e-6d;
+
+        List<Coordinate> sites = [];
+        Dictionary<CoordinateKey, double> elevations = [];
+        HashSet<(long, long)> occupied = [];
+        bool Add(double x, double y, double z)
+        {
+            long column = (long)Math.Floor(x / tolerance), row = (long)Math.Floor(y / tolerance);
+            for (long dx = -1; dx <= 1; dx++)
+                for (long dy = -1; dy <= 1; dy++)
+                    if (occupied.Contains((column + dx, row + dy))) return false;
+            occupied.Add((column, row));
+            sites.Add(new Coordinate(x, y));
+            elevations.Add(new CoordinateKey(x, y), z);
+            return true;
+        }
+        foreach (TerrainSample sample in retainedSamples)
+        {
+            ArgumentNullException.ThrowIfNull(sample, nameof(retainedSamples));
+            Coordinate3D p = sample.Position;
+            if (!cells.TryGetValue(new CoordinateKey(p.X, p.Y), out Cell? cell) || cell.Status != GridCellStatus.Retained
+                || BitConverter.DoubleToInt64Bits(cell.Elevation) != BitConverter.DoubleToInt64Bits(p.Elevation))
+            {
+                throw new ArgumentException("Every retained sample must be an exact, valid sample from the full-resolution clipped grid.", nameof(retainedSamples));
+            }
+            if (!Add(p.X, p.Y, p.Elevation))
+            {
+                throw new ArgumentException("Retained samples must have unique horizontal coordinates.", nameof(retainedSamples));
+            }
+        }
+        foreach (TerrainCutStation station in stations)
+        {
+            if (station.Elevation is not double elevation) continue;
+            Coordinate3D p = frame.ToSource(new LocalCoordinate(station.Position.X, station.Position.Y, elevation));
+            Add(p.X, p.Y, p.Elevation);
+        }
+
+        List<Polygon> parts = [];
+        foreach (LocalBoundaryPolygon polygon in outline.Polygons)
+        {
+            LinearRing Ring(LocalBoundaryRing ring) => factory.CreateLinearRing([.. ring.Vertices.Append(ring.Vertices[0])
+                .Select(v => frame.ToSource(new LocalCoordinate(v.X, v.Y, 0))).Select(c => new Coordinate(c.X, c.Y))]);
+            parts.Add(factory.CreatePolygon(Ring(polygon.Shell), [.. polygon.Holes.Select(Ring)]));
+        }
+        var domain = PreparedGeometryFactory.Prepare(factory.CreateMultiPolygon([.. parts]).Buffer(tolerance));
+
+        List<Triangle> triangles = [];
+        if (sites.Count >= 3)
+        {
+            DelaunayTriangulationBuilder builder = new();
+            builder.SetSites(factory.CreateMultiPointFromCoords([.. sites]));
+            NtsGeometry built = builder.GetTriangles(factory);
+            for (int index = 0; index < built.NumGeometries; index++)
+            {
+                Polygon polygon = (Polygon)built.GetGeometryN(index);
+                Coordinate[] c = polygon.Coordinates;
+                if (c.Length != 4) continue;
+                Vertex V(Coordinate coordinate) => new(coordinate.X, coordinate.Y, elevations[new CoordinateKey(coordinate.X, coordinate.Y)]);
+                triangles.Add(new Triangle(index, polygon, V(c[0]), V(c[1]), V(c[2]), domain.Covers(polygon), SameComponent: true));
+            }
+        }
+        return MeasureCells(grid, statuses, triangles, factory, reportUnit);
     }
 
     /// <summary>
@@ -142,6 +257,12 @@ public static class TerrainErrorAnalyzer
         }
 
         List<Triangle> triangles = BuildTriangles(sites, elevationsByCoordinate, cellsByCoordinate, support, requireExactElevation);
+        return MeasureCells(grid, statuses, triangles, support.Factory, reportUnit);
+    }
+
+    private static TerrainErrorReport MeasureCells(
+        ElevationGrid grid, GridCellStatus[,] statuses, List<Triangle> triangles, GeometryFactory factory, LengthUnit reportUnit)
+    {
         STRtree<Triangle> triangleIndex = new();
         foreach (Triangle triangle in triangles)
         {
@@ -166,7 +287,7 @@ public static class TerrainErrorAnalyzer
                 }
 
                 Coordinate2D center = grid.GetCellCenter(row, column);
-                Point point = support.Factory.CreatePoint(new Coordinate(center.X, center.Y));
+                Point point = factory.CreatePoint(new Coordinate(center.X, center.Y));
                 List<Triangle> candidates = triangleIndex.Query(point.EnvelopeInternal).OrderBy(t => t.Id).ToList();
                 Triangle? triangle = candidates.FirstOrDefault(candidate => candidate.Eligible && candidate.Geometry.Covers(point));
                 if (triangle is null)
@@ -205,6 +326,19 @@ public static class TerrainErrorAnalyzer
             AbsoluteP95 = compared == 0 ? null : absolute[(int)Math.Ceiling(0.95d * compared) - 1],
             MeanSignedResidual = compared == 0 ? null : sum / compared,
         };
+    }
+
+    private static GridCellStatus[,] ValidStatuses(ElevationGrid grid)
+    {
+        GridCellStatus[,] statuses = new GridCellStatus[grid.RowCount, grid.ColumnCount];
+        for (int row = 0; row < grid.RowCount; row++)
+        {
+            for (int column = 0; column < grid.ColumnCount; column++)
+            {
+                statuses[row, column] = grid.GetElevation(row, column) is null ? GridCellStatus.SourceNoData : GridCellStatus.Retained;
+            }
+        }
+        return statuses;
     }
 
     private static Dictionary<CoordinateKey, Cell> BuildCells(ElevationGrid grid, GridCellStatus[,] statuses, out SupportDomain support)

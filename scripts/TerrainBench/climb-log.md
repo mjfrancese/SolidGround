@@ -117,3 +117,13 @@ every valid cell, median / p95 / parcels over 0.5 m: before the climb 7.43 / 28.
 parcels); b59b47d 4.98 / 19.23 / 3 (203, 505, 511); 8e50318 4.66 / 17.06 / 2 (505, 511). At 15,000 points
 p95 is 0.02 cm. So 8e50318 is kept on the shipped path's own evidence: 216 parcels better, 118 worse (worst
 +5.1 cm, 229), 203 from 1.07 m to 3 cm.
+
+### Offline scoring includes the TerrainCut stations (2026-12-17)
+`TerrainErrorAnalyzer` gained overloads that add `TerrainCut`'s outline stations (now in Core as
+`TerrainCutStations`, which the add-in calls) and keep only triangles inside the outline. FieldStudy
+scores both budgets this way; `TerrainBench cut` compares a site folder with a probe run. Against the
+live check (artifacts/fieldlive), |offline - Revit| max at 1,600 points: median 0.08 cm, max 12.03 cm,
+118 of 509 over 1 cm; measured cells now match on all 509 (458 on points alone). All 118, the three
+15,000-point builds over 1 cm, and the box and radius runs over 1 cm (29 and 25 of 100) lie between the
+offline max and the cocircular-group tie bound, with Revit's worst cell in a tie group; Revit is never
+lower. On b59b47d the stations cut the worst disagreement from 103.95 to 12.03 cm.

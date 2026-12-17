@@ -434,7 +434,8 @@ shipped add-in never builds a parcel that way, but the same run led to keeping e
 grid-edge and missing-data rim cell; see
 [the design note](terrain-aware-decimation.md#exchange-and-the-withdrawn-thin-rim-december-2026).
 On the shipped path that change also helps, because Revit's edge triangles join the
-outline stations, which the offline triangulation does not include.
+outline stations, which the offline triangulation did not include until the
+[offline scoring change](#offline-scoring-of-the-revit-surface) below.
 
 Revit-measured maximum over every valid cell on the shipped path, in centimeters. All
 1,018 builds passed Revit's vertex verification.
@@ -476,6 +477,45 @@ percentile:
 
 Against the earliest selection, one window's either-diagonal maximum rose, by 0.15 cm at
 800 points; none rose at 1,600.
+
+### Offline scoring of the Revit surface
+
+The offline analyzer now scores the surface Revit builds. `TerrainCutStations` in Core
+holds `TerrainCut`'s station rule: each outline segment is divided into equal steps no
+longer than the grid pitch, and each station's height comes from
+`ElevationGridSampler.SampleCut`. The add-in calls it for the step count and the heights,
+so its stations are unchanged. New `TerrainErrorAnalyzer.Analyze` overloads take the
+outline and its stations, triangulate them with the retained points, and keep only
+triangles inside the outline, as Revit's sketch does. The field study now scores both
+budgets this way. It cleans the outline with Revit's tolerances and divides segments in
+Revit's internal foot, as the add-in does. `TerrainBench cut <site> <results> <input>
+<out.json>` repeats the comparison against a probe run's `.comparison` files.
+
+Agreement with the live check: the absolute difference between the offline and Revit
+maximum over every valid cell, per build, in centimeters. Parentheses give the same
+figure scored on retained points alone.
+
+| Run | Builds | Median | Max | Over 1 cm | Same measured cells |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Field, every rim cell kept (1,600) | 509 | 0.08 | 12.03 | 118 | 509 (458) |
+| Field, every rim cell kept (15,000) | 509 | 0.00 | 4.40 | 3 | 509 (459) |
+| Field, rim cells freed, b59b47d (1,600) | 509 | 0.00 (0.62) | 12.03 (103.95) | 93 (207) | 509 (458) |
+| Bounding box (1,600) | 100 | 0.21 | 13.11 | 29 | 100 |
+| Radius (1,600) | 100 | 0.09 | 23.80 | 25 | 100 |
+
+Every build that differs by more than 1 cm is a triangulation tie. Points on one
+circumcircle can be triangulated several equally valid ways, and Revit does not always
+pick the offline choice. In each such build Revit's maximum lies between the offline
+maximum and the highest error any triangle on three points of one cocircular group could
+give, and Revit's worst cell lies in such a group. Revit was never lower than offline. The
+largest gap is parcel 322: 6.58 cm offline, 18.61 cm in Revit, equal to its tie bound. So
+the offline maximum is a lower bound on Revit's and the tie bound an upper bound; at
+1,600 points with every rim cell kept their medians are 3.65 and 5.19 cm, Revit's 4.66 cm.
+With every rim cell retained the stations almost never move the maximum. They decide
+coverage, and they matter once rim cells are freed (b59b47d: up to 1.04 m without them).
+A station with no valid pixel gets no height; four parcels have some (441: 221 of 649),
+and all four still agree within 0.6 cm. The national window study and the synthetic lab
+still score retained points alone.
 
 ### Source agreement by ground cover
 

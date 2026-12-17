@@ -49,6 +49,11 @@ if (args is ["aoi", var aoiFirst, var aoiLast])
     await AoiStudy.Run(int.Parse(aoiFirst, CultureInfo.InvariantCulture), int.Parse(aoiLast, CultureInfo.InvariantCulture));
     return;
 }
+if (args is ["cut", var cutSite, var cutResults, var cutInput, var cutOutput])
+{
+    CutStudy.Run(cutSite, cutResults, cutInput, cutOutput);
+    return;
+}
 if (args is ["field", var first, var last])
 {
     await FieldStudy.Run(int.Parse(first, CultureInfo.InvariantCulture), int.Parse(last, CultureInfo.InvariantCulture));

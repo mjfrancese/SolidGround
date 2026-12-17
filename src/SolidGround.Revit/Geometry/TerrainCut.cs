@@ -47,19 +47,17 @@ internal sealed class TerrainCut
             rings.Add(ring);
             foreach (Curve curve in loop)
             {
-                int n = (int)Math.Ceiling(curve.Length / pitch);
+                int n = TerrainCutStations.Count(curve.Length, pitch);
                 var a = curve.GetEndPoint(0);
                 var b = curve.GetEndPoint(1);
                 bool singleRun = UseEdgePoints(b.X - a.X, b.Y - a.Y);
                 for (int i = 0; i < n; i++)
                 {
                     var p = curve.Evaluate((double)i / n, true);
-                    var xy = frame.ToSource(new LocalCoordinate(UnitUtils.ConvertFromInternalUnits(p.X, unit),
-                        UnitUtils.ConvertFromInternalUnits(p.Y, unit), 0));
-                    var sample = ElevationGridSampler.SampleCut(source, new Coordinate2D(xy.X, xy.Y));
-                    if (sample is double z)
+                    if (TerrainCutStations.Height(source, frame, UnitUtils.ConvertFromInternalUnits(p.X, unit),
+                        UnitUtils.ConvertFromInternalUnits(p.Y, unit)) is double local)
                     {
-                        double height = UnitUtils.ConvertToInternalUnits(frame.ToLocal(new Coordinate3D(xy.X, xy.Y, z)).Elevation, unit);
+                        double height = UnitUtils.ConvertToInternalUnits(local, unit);
                         heights[Key(p)] = height;
                         plane = Math.Min(plane, height);
                     }
