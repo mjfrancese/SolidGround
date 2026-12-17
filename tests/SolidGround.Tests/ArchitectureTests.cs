@@ -515,7 +515,7 @@ public sealed class ArchitectureTests
         XElement root = document.Root ?? throw new InvalidOperationException($"'{path}' has no root element.");
 
         XElement version = Assert.Single(root.Descendants("Version"));
-        Assert.Equal("0.1.0", version.Value);
+        Assert.Equal("0.2.0", version.Value);
     }
 
     private static string FindRepositoryRoot()
