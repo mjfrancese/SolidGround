@@ -179,6 +179,32 @@ public sealed class GridTerrainSimplifierTests
         }
     }
 
+    // An axis-aligned L-shaped parcel surrounded by excluded cells: its straight rim runs need no fixed points,
+    // so a thin-rim selection may spend them on the terrain while every valid cell stays covered.
+    [Fact]
+    public async Task AnAxisAlignedParcelRimCanGiveBudgetToTheTerrain()
+    {
+        static bool InParcel(int y, int x) => y is >= 3 and <= 66 && x is >= 3 and <= 66 && !(y < 30 && x > 40);
+        ElevationGrid grid = BuildGrid(70, 70, (y, x) => InParcel(y, x)
+            ? Math.Round(183 + 0.06 * x - 0.035 * y + 1.3 * Math.Sin(x / 8d) * Math.Cos(y / 12d), 3)
+            : null);
+
+        SimplificationResult result = await new GridTerrainSimplifier().SimplifyAsync(
+            grid, new SimplificationRequest(800), TestContext.Current.CancellationToken);
+        var report = TerrainErrorAnalyzer.Analyze(grid, result.RetainedSamples, LengthUnit.Meter);
+
+        SimplificationDiagnostics diagnostics = result.Diagnostics!;
+        Assert.Equal(800, result.RetainedPointCount);
+        Assert.Equal(0, report.UncoveredCellCount);
+        Assert.InRange(diagnostics.StructuralPointCount, 6, diagnostics.StructuralCandidateCount - 1);
+        Assert.False(diagnostics.StructuralBudgetShortfall);
+        foreach ((int row, int column) in new[] { (3, 3), (3, 40), (29, 40), (30, 66), (66, 3), (66, 66) })
+        {
+            Coordinate2D corner = grid.GetCellCenter(row, column);
+            Assert.Contains(result.RetainedSamples, s => s.Position.X == corner.X && s.Position.Y == corner.Y);
+        }
+    }
+
     [Theory]
     [InlineData(SimplificationMethod.UniformSampler)]
     [InlineData(SimplificationMethod.CurvatureAware)]

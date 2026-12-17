@@ -246,6 +246,31 @@ not cocircular in grid-index space. The reported error statistics stay those of 
 offline triangulation. See
 [measured results](comparison-benchmark.md#either-diagonal-scoring-2026-12-17).
 
+### Thin rim and exchange (December 2026)
+
+A parcel's rim touches excluded cells, so the lean alternatives above keep all of it;
+on 508 field parcels it used a median of 23% of a 1,600-point budget. Three thin
+alternatives fix only the rim cells with at least four of their eight neighbors missing
+or off the grid, which are the convex corners. They score that thin rim with the
+original interior. Each freed cell next to a newly uncovered center returns, up to ten
+times. If coverage is still worse, no thin alternative is built. A straight row,
+column or diagonal run between corners needs no fixed point. A boundary at any other
+angle rasterizes into a staircase whose cells all stay, because a triangle must lie
+inside the union of valid cell footprints. The three thin alternatives seed greedy
+insertion like the lean ones.
+
+After every alternative is scored, the three best by coverage, maximum and RMS are
+each improved by exchange. A round removes the k interior points whose heights a
+least-squares plane through their triangulation neighbors predicts best, never two
+neighbors. It inserts the k worst per-triangle offers by either-diagonal error. The
+round is kept only if neither the either-diagonal maximum nor RMS rises and one falls;
+otherwise k halves. k starts at 2% of the interior points, and there are at most 12
+rounds. A round measures its own triangulation, which also covers bridging triangles
+the analyzer rejects. Both the exchanged and the unexchanged version of each therefore
+compete under the full acceptance rule. Exchanging only the winner made the result
+depend on which alternatives existed; exchanging every alternative cost about 40%
+more time on large grids for little further gain.
+
 ### Synthetic rolling slope (initial correction through 7dcb4c6)
 
 The 64 by 63 regression grid in RollingSlopeCoversEveryCellAndLimitsInterpolationError uses

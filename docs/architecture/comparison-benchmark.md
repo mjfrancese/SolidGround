@@ -382,8 +382,39 @@ acceptance rule never accepts a worse one. Against the greedy result it rose in 
 windows (129 of 515 at 800), and median RMS rose slightly on the held-out windows at
 1,600; the rule trades a little RMS for a surface Revit cannot triangulate badly.
 Error at the survey coordinate is unchanged. The synthetic 300 by 300 grid at the
-15,000 default took 11.9 s (10.2 s before). A live Revit rerun of the field parcels
-with the new points has not been made yet.
+15,000 default took 11.9 s (10.2 s before).
+
+The 509 field parcels were simplified again at the 1,600 cap. Over every valid clipped
+cell, the median maximum error fell from 5.42 cm before the greedy alternatives (4.56 cm
+with them) to 3.74 cm, and the 95th percentile from 25.60 cm (19.00 cm) to 16.14 cm.
+Median RMS went from 1.09 cm to 1.07 cm; uncovered centers were unchanged. The worse
+diagonal, the bound on Revit's own choice, fell from a median of 7.98 cm to 3.90 cm
+(95th percentile 31.36 cm to 16.41 cm). Median run time per parcel was 925 ms instead
+of 477 ms. A live Revit rerun with the new points has not been made yet.
+
+## Thin rim and exchange, 2026-12-17
+
+The [thin rim and exchange](terrain-aware-decimation.md#thin-rim-and-exchange-december-2026)
+were measured on the same windows and parcels. Either-diagonal maximum, median and 95th
+percentile, then median RMS, in centimeters:
+
+| Budget | Windows | Either-diagonal scoring | With thin rim and exchange | Median RMS |
+| ---: | --- | ---: | ---: | ---: |
+| 800 | all 515 | 5.02 / 11.05 | 4.40 / 10.35 | 1.44 -> 1.39 |
+| 800 | held-out 104 | 4.61 / 9.42 | 4.02 / 9.34 | 1.33 -> 1.30 |
+| 1,600 | all 515 | 2.40 / 5.97 | 2.22 / 5.04 | 0.67 -> 0.65 |
+| 1,600 | held-out 104 | 2.30 / 4.85 | 2.13 / 4.68 | 0.64 -> 0.62 |
+
+No window's either-diagonal maximum rose against the earliest selection. On the 509 field
+parcels at 1,600 points, the median maximum over every valid clipped cell fell from 3.74 cm
+to 3.56 cm, the 95th percentile from 16.14 cm to 15.75 cm, and median RMS from 1.07 cm to
+1.04 cm. Uncovered centers were unchanged. The worse-diagonal bound now equals the offline
+maximum at the median and 95th percentile (3.56 cm and 15.75 cm, from 7.98 cm and 31.36 cm
+before December). Median run time per parcel rose from 925 ms to 1,430 ms. The synthetic
+300 by 300 grid at the 15,000 default took 14.7 s.
+
+Exchanging every alternative rather than the best three was slightly better on the 40-parcel
+sample but took 20.7 s on the same grid. Thirty exchange rounds gave the same result as twelve.
 
 ### Source agreement by ground cover
 

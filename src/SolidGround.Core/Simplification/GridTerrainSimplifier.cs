@@ -249,11 +249,19 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
     /// <summary>Share of the current per-triangle offers inserted in each greedy round, in percent.</summary>
     private const int GreedyBatchPercent = 3;
 
+    /// <summary>Most exchange rounds after the selection; more rounds did not lower error on the national windows.</summary>
+    private const int ExchangeRounds = 12;
+
+    /// <summary>How many of the best alternatives are exchanged.</summary>
+    private const int ExchangedAlternatives = 3;
+
     // Compare the original selection with same-size alternatives on the offline triangulation:
     // a batched reconstruction from measured residuals, greedy insertion that keeps the boundary
-    // and coverage picks, and lean greedy insertion that keeps only the rim around missing data
-    // and the grid corners. Prefer fewer uncovered centers. At equal coverage accept a replacement
-    // only when neither maximum nor RMS rises; then prefer the lowest maximum, then the lowest RMS.
+    // and coverage picks, lean greedy insertion that keeps only the rim around missing data and
+    // the grid corners, and thin greedy insertion that keeps only that rim's convex corners.
+    // Prefer fewer uncovered centers. At equal coverage accept a replacement only when neither
+    // maximum nor RMS rises; then prefer the lowest maximum, then the lowest RMS.
+    // The best few alternatives also compete after exchanging interior points to lower their error.
     private static Selection Refine(ElevationGrid grid, List<Candidate> structural,
         List<Candidate> coverage, List<Candidate> ranked, List<Candidate> original, CancellationToken token)
     {
@@ -292,15 +300,40 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
             }
         }
 
-        // The alternatives are independent. Build and score them in parallel; the array keeps list order,
-        // so the choice below does not depend on thread timing.
-        var alternatives = new (Selection Selection, Fit Report)[builders.Count];
+        // Thin alternatives also free the straight and inward-stepping cells of the rim around missing data.
+        // Only convex corners stay fixed, plus any freed cell that the coverage check shows is needed.
+        List<Candidate> thin = ThinRim(grid, structural, rim.Count, new Selection(structural, coverage, original), baseline.Gaps, Analyze);
+        if (thin.Count >= 3 && thin.Count < rim.Count)
+        {
+            var fixedThin = thin.ToHashSet();
+            List<Candidate> pool = [.. ranked, .. structural.Where(c => !fixedThin.Contains(c))];
+            foreach (int share in GreedySeedPercentages)
+            {
+                int seedCount = Math.Min((total - thin.Count) * share / 100, ranked.Count);
+                builders.Add(() => GreedyInsertion(grid, thin, [], pool, [.. ranked.Take(seedCount)], ranked, total, token));
+            }
+        }
+
+        builders.Add(() => start);
+
+        // The alternatives are independent. Build and score them in parallel, then exchange the best few: each of
+        // those competes both before and after its exchange, because the exchange cannot see coverage the
+        // analyzer rejects across concavities. Arrays keep list order, so the choice does not depend on timing.
+        var built = new (Selection Selection, Fit Report)[builders.Count];
+        var exchanged = new (Selection Selection, Fit Report)[Math.Min(ExchangedAlternatives, builders.Count)];
         try
         {
-            Parallel.For(0, builders.Count, new ParallelOptions { CancellationToken = token }, i =>
+            var options = new ParallelOptions { CancellationToken = token };
+            Parallel.For(0, builders.Count, options, i =>
             {
                 Selection selection = builders[i]();
-                alternatives[i] = (selection, Score(selection));
+                built[i] = (selection, ReferenceEquals(selection, start) ? baseline : Score(selection));
+            });
+            var best = built.OrderBy(a => a.Report.Gaps).ThenBy(a => a.Report.Maximum).ThenBy(a => a.Report.Rms).Take(exchanged.Length).ToArray();
+            Parallel.For(0, best.Length, options, i =>
+            {
+                Selection selection = Exchange(grid, best[i].Selection, ranked, token);
+                exchanged[i] = ReferenceEquals(selection, best[i].Selection) ? best[i] : (selection, Score(selection));
             });
         }
         catch (AggregateException error) when (error.InnerExceptions.All(inner => inner is OperationCanceledException))
@@ -309,6 +342,7 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
             throw;
         }
 
+        var alternatives = built.Concat(exchanged).ToArray();
         int fewestGaps = alternatives.Min(a => a.Report.Gaps);
         if (fewestGaps < baseline.Gaps)
         {
@@ -353,6 +387,154 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
             }
 
             return refined;
+        }
+    }
+
+    // Move interior points from where they matter least to where the surface is worst. Each round removes
+    // the k interior points whose height a plane through their triangulation neighbors predicts best (no two
+    // adjacent), inserts the k worst per-triangle offers, and keeps the result only if neither the
+    // either-diagonal maximum nor RMS rises and one of them falls. Interior points never lie on the hull, so
+    // coverage cannot change and each round needs only its own triangulation.
+    private static Selection Exchange(ElevationGrid grid, Selection selection, List<Candidate> ranked, CancellationToken token)
+    {
+        const double tolerance = 1e-9;
+        int rows = grid.RowCount, columns = grid.ColumnCount;
+        var current = Evaluate(selection);
+        int k = Math.Max(1, selection.Interior.Count / 50);
+        for (int round = 0; round < ExchangeRounds && k > 0 && current.Maximum > tolerance; round++)
+        {
+            token.ThrowIfCancellationRequested();
+            var blocked = new HashSet<(int R, int C)>();
+            List<Candidate> remove = [];
+            foreach (Candidate c in selection.Interior.OrderBy(c => Importance(c, current.Neighbors)).ThenBy(c => c.Row).ThenBy(c => c.Column))
+            {
+                if (remove.Count == k) break;
+                if (!blocked.Add((c.Row, c.Column))) continue;
+                remove.Add(c);
+                if (current.Neighbors.TryGetValue((c.Row, c.Column), out var ring)) blocked.UnionWith(ring);
+            }
+
+            List<Candidate> add = [.. current.Offers.Take(remove.Count)];
+            if (add.Count == 0) break;
+            var removed = remove.Take(add.Count).ToHashSet();
+            Selection next = new(selection.Structural, selection.Coverage, [.. selection.Interior.Where(c => !removed.Contains(c)), .. add]);
+            var candidate = Evaluate(next);
+            if (candidate.Maximum <= current.Maximum + tolerance && candidate.Rms <= current.Rms + tolerance
+                && (candidate.Maximum < current.Maximum - tolerance || candidate.Rms < current.Rms - tolerance))
+            {
+                (selection, current) = (next, candidate);
+            }
+            else
+            {
+                k /= 2;
+            }
+        }
+        return selection;
+
+        // Either-diagonal error of every covered valid cell, triangulation neighbors, and the worst
+        // unused interior cell of each triangle, worst first.
+        (double Maximum, double Rms, Dictionary<(int R, int C), List<(int R, int C)>> Neighbors, List<Candidate> Offers) Evaluate(Selection s)
+        {
+            var taken = new bool[rows, columns];
+            foreach (Candidate c in s.All) taken[c.Row, c.Column] = true;
+            var builder = new NetTopologySuite.Triangulate.DelaunayTriangulationBuilder();
+            builder.SetSites([.. s.All.Select(c => new NetTopologySuite.Geometries.Coordinate(c.Column, c.Row))]);
+            var subdivision = builder.GetSubdivision();
+            var error = new double[rows, columns];
+            var covered = new bool[rows, columns];
+            void Raise(int r, int c, double e) { covered[r, c] = true; if (e > error[r, c]) error[r, c] = e; }
+            List<(int R, int C)[]> triangles = [.. subdivision.GetTriangleCoordinates(false)
+                .Select(v => new[] { ((int)v[0].Y, (int)v[0].X), ((int)v[1].Y, (int)v[1].X), ((int)v[2].Y, (int)v[2].X) })];
+            foreach (var t in triangles) VisitCells(grid, t[0], t[1], t[2], Raise);
+            foreach (var t in AlternateTriangles(grid, subdivision)) VisitCells(grid, t.A, t.B, t.D, Raise);
+
+            double maximum = 0d, squares = 0d; int count = 0;
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < columns; c++)
+                    if (covered[r, c]) { maximum = Math.Max(maximum, error[r, c]); squares += error[r, c] * error[r, c]; count++; }
+
+            var eligible = new bool[rows, columns];
+            var byCell = new Dictionary<(int R, int C), Candidate>();
+            foreach (Candidate c in ranked) if (!taken[c.Row, c.Column]) { eligible[c.Row, c.Column] = true; byCell[(c.Row, c.Column)] = c; }
+            var worst = new Dictionary<(int R, int C), double>();
+            foreach (var t in triangles)
+            {
+                double largest = 0d; (int R, int C) at = default;
+                VisitCells(grid, t[0], t[1], t[2], (r, c, _) => { if (eligible[r, c] && error[r, c] > largest) { largest = error[r, c]; at = (r, c); } });
+                if (largest > 0d) worst[at] = largest;
+            }
+
+            var neighbors = new Dictionary<(int R, int C), List<(int R, int C)>>();
+            foreach (NetTopologySuite.Triangulate.QuadEdge.QuadEdge e in subdivision.GetPrimaryEdges(false))
+            {
+                if (subdivision.IsFrameVertex(e.Orig) || subdivision.IsFrameVertex(e.Dest)) continue;
+                (int R, int C) a = ((int)e.Orig.Y, (int)e.Orig.X), b = ((int)e.Dest.Y, (int)e.Dest.X);
+                (neighbors.TryGetValue(a, out var la) ? la : neighbors[a] = []).Add(b);
+                (neighbors.TryGetValue(b, out var lb) ? lb : neighbors[b] = []).Add(a);
+            }
+            return (maximum, count == 0 ? 0d : Math.Sqrt(squares / count), neighbors,
+                [.. worst.OrderByDescending(w => w.Value).ThenBy(w => w.Key.R).ThenBy(w => w.Key.C).Select(w => byCell[w.Key])]);
+        }
+
+        // Distance between a point's height and a least-squares plane through its neighbors.
+        double Importance(Candidate c, Dictionary<(int R, int C), List<(int R, int C)>> neighbors)
+        {
+            if (!neighbors.TryGetValue((c.Row, c.Column), out var ring) || ring.Count < 3) return double.MaxValue;
+            double sxx = 0, sxy = 0, syy = 0, sx = 0, sy = 0, sz = 0, sxz = 0, syz = 0;
+            int n = ring.Count;
+            foreach (var (r, col) in ring)
+            {
+                double x = col - c.Column, y = r - c.Row, z = grid.GetElevation(r, col)!.Value;
+                sxx += x * x; sxy += x * y; syy += y * y; sx += x; sy += y; sz += z; sxz += x * z; syz += y * z;
+            }
+            // Cramer's rule for the plane's height at the point.
+            double det = sxx * (syy * n - sy * sy) - sxy * (sxy * n - sy * sx) + sx * (sxy * sy - syy * sx);
+            if (Math.Abs(det) < 1e-12) return double.MaxValue;
+            double height = (sxx * (syy * sz - sy * syz) - sxy * (sxy * sz - sy * sxz) + sx * (sxy * syz - syy * sxz)) / det;
+            return Math.Abs(c.Elevation - height);
+        }
+    }
+
+    // Rim cells with at least four of eight neighbors missing or off the grid: convex corners of the valid
+    // region, which a triangulation of the remaining cells could not reach. Freed cells next to any newly
+    // uncovered center return, up to ten times; an empty list means no thinner rim kept coverage.
+    private static List<Candidate> ThinRim(ElevationGrid grid, List<Candidate> structural, int leanCount,
+        Selection current, int gaps, Func<Selection, TerrainErrorReport> analyze)
+    {
+        const int MaximumRepairs = 10;
+        int rows = grid.RowCount, columns = grid.ColumnCount;
+        var keep = new HashSet<Candidate>(structural.Where(c => MissingOrOffGrid(c) >= 4));
+        if (keep.Count >= leanCount) return [];
+        for (int attempt = 0; ; attempt++)
+        {
+            var report = analyze(new([.. structural.Where(keep.Contains)], current.Coverage, current.Interior));
+            if (report.UncoveredCellCount <= gaps) return [.. structural.Where(keep.Contains)];
+            if (attempt == MaximumRepairs || keep.Count >= leanCount) return [];
+            var measured = new bool[rows, columns];
+            foreach (CellResidual m in report.Measurements) measured[m.Row, m.Column] = true;
+            var uncovered = new bool[rows, columns];
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < columns; c++)
+                    uncovered[r, c] = !measured[r, c] && grid.GetElevation(r, c) is not null;
+            int before = keep.Count;
+            foreach (Candidate c in structural)
+            {
+                if (keep.Contains(c)) continue;
+                for (int r = Math.Max(0, c.Row - 1); r <= Math.Min(rows - 1, c.Row + 1) && !keep.Contains(c); r++)
+                    for (int col = Math.Max(0, c.Column - 1); col <= Math.Min(columns - 1, c.Column + 1); col++)
+                        if (uncovered[r, col]) { keep.Add(c); break; }
+            }
+            if (keep.Count == before) return [];
+        }
+
+        int MissingOrOffGrid(Candidate c)
+        {
+            int count = 0;
+            for (int r = c.Row - 1; r <= c.Row + 1; r++)
+                for (int col = c.Column - 1; col <= c.Column + 1; col++)
+                    if ((r != c.Row || col != c.Column) && (r < 0 || col < 0 || r >= rows || col >= columns || grid.GetElevation(r, col) is null))
+                        count++;
+            return count;
         }
     }
 

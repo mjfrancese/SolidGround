@@ -70,3 +70,29 @@ offers use the same error. Held 1600 tie max 5.39 (pre-climb) -> 4.34 (bdcc789) 
 13.22 -> 11.00 -> 4.85. Held 800 9.96 -> 7.99 -> 4.61. Ordinary max held 1600 2.66 -> 2.28.
 RMS held 1600 0.59 -> 0.64 (trade-off). 300x300 @15000: 11.9 s. Regression test added
 (EitherDiagonalOfACocircularQuadStaysWithinTheErrorBound). Next: field rerun + ambiguity on new points.
+Field rerun (artifacts/field/site-after-tie; site/ restored to old points for the Revit-bound dashboard):
+max med 5.42 (pre) / 4.56 (bdcc789) -> 3.74, p95 25.60 / 19.00 -> 16.14, RMS 1.09 -> 1.07, gaps same,
+925 ms median. Worse-diagonal (Revit bound) 7.98 -> 3.90, p95 31.36 -> 16.41 (ambiguity-after-tie.json).
+
+### Trial: exchange pass (SG_EXCHANGE=1, method-scores-ex1.json)
+After selection, swap the k interior points best predicted by a neighbor plane for the k worst offers;
+accept only if neither max nor RMS rises. Up to 12 rounds, k halves on rejection.
+- ex1 (exchange on the winner, 12 rounds, full analyzer per round): held 1600 tie 2.30 -> 2.19, held 800
+  4.61 -> 4.45, all splits better; but 300x300 19.4 s vs 11.3 s.
+- ex2: exchange measures its own triangulation (one per round) + one analyzer guard at the end: same
+  quality (30 rounds = 12 rounds), 12.3 s. Field (509): max med 3.74 -> 3.63, p95 16.14 -> 15.97, gaps same.
+  The field run crashed once with a native access violation (0xC0000005, no managed stack, no WHEA
+  event); parcel 188 reran cleanly twice, so it was treated as transient and 188-511 were rerun.
+
+### Trial: thin rim on parcels
+Parcel rims take a median 23% of the 1,600 budget (p90 39%), and lean alternatives cannot free any of it
+(every rim cell touches excluded cells). Thin rim = rim cells with >= 4 of 8 neighbors missing (convex
+corners), freed cells next to any new gap reinstated (radius 1, up to 10 times). On a 25-degree rotated
+synthetic parcel it converges back to the full rim: the analyzer requires triangles inside the jagged
+cell-footprint union, so a staircase needs every cell. Real parcels (often axis-aligned) free 2-50%.
+Exchange-on-winner made thin non-monotone (014 worse); exchanging every alternative fixed that (40-parcel
+sum of tie max 185.9 -> 180.0 without thin -> 174.8 with thin, none worse) but cost 20.7 s at 300x300.
+ex3: exchange only the best 3 alternatives (+ thin): 14.7 s at 300x300; national pending.
+- ex3 national vs ex2: held 800 tie 4.45 -> 4.02, held 1600 2.19 -> 2.13, RMS lower on every split.
+  Field (509): max med 3.63 -> 3.56, p95 15.97 -> 15.75, RMS 1.06 -> 1.04, gaps same; 1,430 ms median.
+  Worse-diagonal bound = offline max (ambiguity-after-ex3.json). Adopted.
