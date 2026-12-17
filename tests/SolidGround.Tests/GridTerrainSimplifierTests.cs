@@ -38,13 +38,14 @@ public sealed class GridTerrainSimplifierTests
     // Revit may resolve four cocircular retained points with either diagonal. These bounds hold for the
     // worse diagonal at every such tie. Before tie-aware selection the same requests measured 6.97, 1.57,
     // 1.35 and 0.65 cm on the rolling slope and 6.12 cm on the masked grid; afterward 2.25, 1.30, 0.45,
-    // 0.23 and 2.65 cm.
+    // 0.23 and 2.65 cm. Keeping every grid-edge cell (live Revit run, 2026-12-17) gives 2.40, 0.93, 0.45,
+    // 0.38 and 3.54 cm.
     [Theory]
-    [InlineData(false, 800, 0.023)]
-    [InlineData(false, 1600, 0.0135)]
+    [InlineData(false, 800, 0.0245)]
+    [InlineData(false, 1600, 0.0095)]
     [InlineData(false, 2400, 0.005)]
-    [InlineData(false, 3200, 0.0025)]
-    [InlineData(true, 600, 0.027)]
+    [InlineData(false, 3200, 0.004)]
+    [InlineData(true, 600, 0.036)]
     public async Task EitherDiagonalOfACocircularQuadStaysWithinTheErrorBound(bool masked, int budget, double maximumError)
     {
         ElevationGrid grid = BuildGrid(63, 64, (y, x) =>
@@ -115,8 +116,9 @@ public sealed class GridTerrainSimplifierTests
     }
 
     // Greedy alternatives (December 2026) on rolling terrain with a hole and a notch. Before them the same
-    // request measured 6.12 cm maximum and 1.62 cm RMS; afterward 2.93 cm and 0.93 cm. Every cell beside
-    // missing data stays retained, so no triangle bridges the hole or the notch.
+    // request measured 6.12 cm maximum and 1.62 cm RMS; afterward 2.93 cm and 0.93 cm. Keeping every grid-edge
+    // cell as well (live Revit run, 2026-12-17) gives 3.54 cm and 1.34 cm. Every cell beside missing data stays
+    // retained, so no triangle bridges the hole or the notch.
     [Fact]
     public async Task MaskedRollingGridKeepsItsMissingDataRimAndLimitsError()
     {
@@ -133,8 +135,8 @@ public sealed class GridTerrainSimplifierTests
         Assert.Equal(600, result.RetainedPointCount);
         Assert.Equal(3519, report.ComparedCellCount);
         Assert.Equal(0, report.UncoveredCellCount);
-        Assert.InRange(report.MaximumAbsoluteResidual, 0d, 0.030);
-        Assert.InRange(report.RootMeanSquareResidual, 0d, 0.0095);
+        Assert.InRange(report.MaximumAbsoluteResidual, 0d, 0.036);
+        Assert.InRange(report.RootMeanSquareResidual, 0d, 0.0135);
 
         HashSet<(double X, double Y)> retained = [.. result.RetainedSamples.Select(s => (s.Position.X, s.Position.Y))];
         for (int row = 0; row < grid.RowCount; row++)
@@ -153,10 +155,10 @@ public sealed class GridTerrainSimplifierTests
         }
     }
 
-    // At 800 points the rolling slope keeps a lean greedy selection: the four corners stay fixed and plain
-    // grid-edge cells compete with interior cells. Leaving edge cells out by choice is not a budget shortfall.
+    // At 800 points every grid-edge cell of the rolling slope stays: a grid cropped to its parcel has the
+    // parcel outline along its edge, and Revit triangulates that outline's vertices with the points.
     [Fact]
-    public async Task ALeanSelectionThatLeavesGridEdgeCellsOutIsNotABudgetShortfall()
+    public async Task EveryGridEdgeCellStaysWithinABudgetThatCoversThem()
     {
         ElevationGrid grid = BuildGrid(63, 64, (y, x) =>
             Math.Round(183 + 0.06 * x - 0.035 * y + 1.3 * Math.Sin(x / 8d) * Math.Cos(y / 12d), 3),
@@ -167,24 +169,31 @@ public sealed class GridTerrainSimplifierTests
 
         SimplificationDiagnostics diagnostics = result.Diagnostics!;
         Assert.Equal(250, diagnostics.StructuralCandidateCount);
-        Assert.InRange(diagnostics.StructuralPointCount, 4, 249);
+        Assert.Equal(250, diagnostics.StructuralPointCount);
         Assert.Equal(0, diagnostics.CoverageFloorPointCount);
         Assert.Equal(0, diagnostics.StructuralPointsOmittedForBudget);
         Assert.False(diagnostics.StructuralBudgetShortfall);
         Assert.Equal(800, diagnostics.StructuralPointCount + diagnostics.CurvatureSelectedPointCount);
-        foreach ((int row, int column) in new[] { (0, 0), (0, 63), (62, 0), (62, 63) })
+        HashSet<(double X, double Y)> retained = [.. result.RetainedSamples.Select(s => (s.Position.X, s.Position.Y))];
+        for (int row = 0; row < grid.RowCount; row++)
         {
-            Coordinate2D corner = grid.GetCellCenter(row, column);
-            Assert.Contains(result.RetainedSamples, s => s.Position.X == corner.X && s.Position.Y == corner.Y);
+            foreach (int column in row is 0 or 62 ? Enumerable.Range(0, 64) : [0, 63])
+            {
+                Coordinate2D center = grid.GetCellCenter(row, column);
+                Assert.Contains((center.X, center.Y), retained);
+            }
         }
     }
 
-    // An axis-aligned L-shaped parcel surrounded by excluded cells: its straight rim runs need no fixed points,
-    // so a thin-rim selection may spend them on the terrain while every valid cell stays covered.
+    // An axis-aligned L-shaped parcel that reaches the grid's top and right edges, as a grid cropped to its
+    // parcel does: every cell on the grid edge or beside an excluded cell keeps its point.
     [Fact]
-    public async Task AnAxisAlignedParcelRimCanGiveBudgetToTheTerrain()
+    public async Task EveryParcelRimCellKeepsItsPoint()
     {
-        static bool InParcel(int y, int x) => y is >= 3 and <= 66 && x is >= 3 and <= 66 && !(y < 30 && x > 40);
+        // Revit triangulates the parcel outline's vertices together with the points. A live Revit 2027
+        // run on 2026-12-17 showed that a rim run left without points let an outline vertex pull cells
+        // meters off, although the offline triangulation covered them.
+        static bool InParcel(int y, int x) => y is >= 0 and <= 66 && x is >= 3 and <= 69 && !(y < 30 && x > 40);
         ElevationGrid grid = BuildGrid(70, 70, (y, x) => InParcel(y, x)
             ? Math.Round(183 + 0.06 * x - 0.035 * y + 1.3 * Math.Sin(x / 8d) * Math.Cos(y / 12d), 3)
             : null);
@@ -196,12 +205,18 @@ public sealed class GridTerrainSimplifierTests
         SimplificationDiagnostics diagnostics = result.Diagnostics!;
         Assert.Equal(800, result.RetainedPointCount);
         Assert.Equal(0, report.UncoveredCellCount);
-        Assert.InRange(diagnostics.StructuralPointCount, 6, diagnostics.StructuralCandidateCount - 1);
         Assert.False(diagnostics.StructuralBudgetShortfall);
-        foreach ((int row, int column) in new[] { (3, 3), (3, 40), (29, 40), (30, 66), (66, 3), (66, 66) })
+        var retained = result.RetainedSamples.Select(s => (s.Position.X, s.Position.Y)).ToHashSet();
+        for (int y = 0; y < 70; y++)
         {
-            Coordinate2D corner = grid.GetCellCenter(row, column);
-            Assert.Contains(result.RetainedSamples, s => s.Position.X == corner.X && s.Position.Y == corner.Y);
+            for (int x = 0; x < 70; x++)
+            {
+                bool rim = InParcel(y, x) && !(InParcel(y - 1, x) && InParcel(y + 1, x) && InParcel(y, x - 1) &&
+                    InParcel(y, x + 1) && InParcel(y - 1, x - 1) && InParcel(y - 1, x + 1) && InParcel(y + 1, x - 1) && InParcel(y + 1, x + 1));
+                if (!rim) continue;
+                Coordinate2D center = grid.GetCellCenter(y, x);
+                Assert.Contains((center.X, center.Y), retained);
+            }
         }
     }
 

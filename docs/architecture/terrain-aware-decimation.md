@@ -70,7 +70,7 @@ merely convenient.
 Pass 1 (structural, mandatory) retains every structural candidate unless `StructuralCandidateCount` exceeds
 `SimplificationRequest.PointBudget`, in which case it sorts by `(MissingNeighborCount desc, CurvatureMagnitude
 desc, Row asc, Column asc)` and truncates to the budget (see "Budget enforcement" below). Refinement can later
-replace the whole selection with a lean greedy one that fixes only cells beside missing data and the grid corners
+replace the whole selection with a lean greedy one that fixes only the cells on the grid edge or beside missing data
 (see "Greedy alternatives" below); `StructuralBudgetShortfall` stays false for that choice. Pass 2 (curvature-ranked
 interior fill) splits the remaining budget into a `curvatureAllotment` and a `coverageReserve` (`coverageReserve =
 floor(remainingBudget * coverageFloorFraction)`, default `GridTerrainSimplifier.DefaultCoverageFloorFraction =
@@ -214,11 +214,12 @@ resolved those ties differently and scored worse.
 
 - Three alternatives keep every structural point and every coverage pick. They start
   from the highest 25%, 50% or 75% of the curvature picks.
-- Three lean alternatives keep only the required rim: every valid cell beside a
-  NODATA or excluded cell, plus the valid grid corners. Plain grid-edge cells and
-  coverage picks return to the pool. Each starts from the sharpest 25%, 50% or 75%
-  of the remaining allocation in curvature order. Inserted grid-edge cells still count
-  as structural, so the structural count can fall below the structural candidate count.
+- Three lean alternatives keep only the required rim: every valid cell on the grid
+  edge or beside a NODATA or excluded cell. Coverage picks return to the pool. Each
+  starts from the sharpest 25%, 50% or 75% of the remaining allocation in curvature
+  order. Until the live Revit check below, plain grid-edge cells also returned to the
+  pool; a grid cropped to its parcel has the parcel outline along its edge, so that
+  was withdrawn.
 
 The batched reconstruction and all six greedy selections are built and scored in
 parallel. Order in the list, not thread timing, settles ties. The acceptance rule is
@@ -246,18 +247,21 @@ not cocircular in grid-index space. The reported error statistics stay those of 
 offline triangulation. See
 [measured results](comparison-benchmark.md#either-diagonal-scoring-2026-12-17).
 
-### Thin rim and exchange (December 2026)
+### Exchange, and the withdrawn thin rim (December 2026)
 
-A parcel's rim touches excluded cells, so the lean alternatives above keep all of it;
-on 508 field parcels it used a median of 23% of a 1,600-point budget. Three thin
-alternatives fix only the rim cells with at least four of their eight neighbors missing
-or off the grid, which are the convex corners. They score that thin rim with the
-original interior. Each freed cell next to a newly uncovered center returns, up to ten
-times. If coverage is still worse, no thin alternative is built. A straight row,
-column or diagonal run between corners needs no fixed point. A boundary at any other
-angle rasterizes into a staircase whose cells all stay, because a triangle must lie
-inside the union of valid cell footprints. The three thin alternatives seed greedy
-insertion like the lean ones.
+On 508 field parcels the rim used a median of 23% of a 1,600-point budget. Three thin
+alternatives once fixed only the rim's convex corners, freeing straight runs for the
+terrain. They, and the lean alternatives' freeing of grid-edge cells, were withdrawn
+the same day after a live Revit 2027 run. Revit adds the parcel outline's own vertices
+to the surface and extrapolates their heights from the points. Where a rim run had no
+points, an outline vertex took a height far off and pulled cells inside the parcel
+with it. The worst case was 11.25 m on field parcel 002, whose rim on the cropped
+grid's edge had lost a straight run of points. The offline triangulation covered those
+cells, so only Revit showed the fault. Every cell on the grid edge or beside missing
+data now keeps its point; `EveryParcelRimCellKeepsItsPoint` and
+`EveryGridEdgeCellStaysWithinABudgetThatCoversThem` check this. An outline vertex can
+still take a wrong height near a thin strip of rim, as it could before December; see
+[the live check](comparison-benchmark.md#live-revit-check-2026-12-17).
 
 After every alternative is scored, the three best by coverage, maximum and RMS are
 each improved by exchange. A round removes the k interior points whose heights a

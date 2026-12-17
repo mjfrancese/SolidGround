@@ -15,10 +15,12 @@ is the held-out comparison split (same as nationalReport).
 | 4 | Budget-vs-error curve: is the 15,000 default / 1,600 trial on the knee? | not applicable | parcels under 15,000 cells keep every cell; the default sits just under Revit's own ~20,000 threshold, so more points always help and the default is set by AGENTS.md |
 | 5 | Source smoothing | rejected | no held-out gain; VVA +5 cm bias documented |
 | 6 | Systematic vertical bias by cover / project (report only unless evidence-backed) | done | documented in comparison-benchmark.md; no correction |
-| 7 | Edge handling: window edge triangles vs interior error | done | lean and thin rims + error-driven insertion; staircase rims need every cell under the coverage rule |
+| 7 | Edge handling: window edge triangles vs interior error | done, then narrowed | every grid-edge and missing-data rim cell stays (live Revit, 2026-12-17) |
 | 8 | Either-diagonal (Revit tie) scoring | done | 3cbc28f |
-| 9 | Exchange + thin rim | done | 763b9f2 |
+| 9 | Exchange + thin rim | exchange kept; thin rim withdrawn | 763b9f2; live Revit rim fix |
 | 10 | Batched refine on a plain triangle raster (speed) | done | 300x300 14.7 -> 11.8 s; field 1,430 -> 1,262 ms; accuracy unchanged |
+| 11 | Live Revit 2027 check of the new points | done | found and fixed the rim regression; see below |
+| 12 | Outline vertices Revit extrapolates (pre-existing) | open, needs a product decision | 5 of 509 parcels over 0.5 m in Revit (11 before the climb) |
 
 ## Trial notes
 
@@ -105,3 +107,20 @@ Batched ran the full analyzer ~8 times in sequence only to read residuals and wa
 A plain triangle raster gives identical national results, 4 of 509 parcels changed trivially.
 Remaining time is the analyzer in each Score (about 1.4 s at 300x300); an exact grid-space
 replacement is possible but would duplicate a shared accuracy component for speed only. Not done.
+
+### Live Revit 2027 check (2026-12-17, artifacts/fieldlive)
+The probe add-in from the field study built each of the 509 parcels at 1,600 and 15,000 points in a
+disposable Revit 27.4.0.31 project, rolled back each one, and wrote Revit's own mesh heights. The first
+pilot (parcels 1-5, code b59b47d) found parcel 002 at 11.25 m and 004 at 6.60 m, against 0.52 m and
+0.12 m before the climb; Revit added 23 and 180 vertices of its own. Revit triangulates the parcel
+outline's vertices with the points and extrapolates their heights. Where a rim run had no points, an
+outline vertex pulled interior cells far off. The simplifier's grid is cropped to the parcel, so the
+outline runs along the grid edge, and the lean alternatives (bdcc789) had freed grid-edge cells there.
+The thin rim (763b9f2) freed rim runs the same way. Fix: every grid-edge and missing-data rim cell stays,
+and the thin rim is gone. The offline coverage check cannot see this: the cells were covered.
+Revit-measured result for all 509 parcels, old points vs fixed new points, max over every valid cell (cm):
+see comparison-benchmark.md. Parcel 115 is the one new outlier (8.8 cm -> 5.63 m): an outline
+vertex at a one-cell strip of rim lost the interior point that happened to shield it. That vertex
+hazard existed before the climb (131: 2.07 m, 491: 2.64 m, 344: 1.24 m, 505: 1.18 m). Supplying each
+outline vertex to Revit as a point with a grid height would remove it; that changes the Revit pipeline
+and is left for a product decision.

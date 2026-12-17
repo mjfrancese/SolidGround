@@ -390,11 +390,11 @@ with them) to 3.74 cm, and the 95th percentile from 25.60 cm (19.00 cm) to 16.14
 Median RMS went from 1.09 cm to 1.07 cm; uncovered centers were unchanged. The worse
 diagonal, the bound on Revit's own choice, fell from a median of 7.98 cm to 3.90 cm
 (95th percentile 31.36 cm to 16.41 cm). Median run time per parcel was 925 ms instead
-of 477 ms. A live Revit rerun with the new points has not been made yet.
+of 477 ms. The [live Revit check](#live-revit-check-2026-12-17) later measured the climb's points in Revit.
 
 ## Thin rim and exchange, 2026-12-17
 
-The [thin rim and exchange](terrain-aware-decimation.md#thin-rim-and-exchange-december-2026)
+The [thin rim and exchange](terrain-aware-decimation.md#exchange-and-the-withdrawn-thin-rim-december-2026)
 were measured on the same windows and parcels. Either-diagonal maximum, median and 95th
 percentile, then median RMS, in centimeters:
 
@@ -417,6 +417,50 @@ and all but four parcels unchanged, and cut those times to 1,262 ms and 11.8 s.
 
 Exchanging every alternative rather than the best three was slightly better on the 40-parcel
 sample but took 20.7 s on the same grid. Thirty exchange rounds gave the same result as twelve.
+
+## Live Revit check, 2026-12-17
+
+The field study's probe add-in built all 509 parcels in Revit 27.4.0.31 at 1,600 and
+15,000 points. Each parcel was built in a disposable project and rolled back, and Revit's
+own mesh heights were measured at every valid cell. A five-parcel pilot of the code above
+found two parcels meters off: 11.25 m on parcel 002 and 6.60 m on 004, against 0.52 m and
+0.12 m before the climb. Revit adds the parcel outline's own vertices and extrapolates
+their heights from the points, and the climb had freed rim runs on the edge of the
+cropped grid. The fix keeps every grid-edge and missing-data rim cell; see
+[the design note](terrain-aware-decimation.md#exchange-and-the-withdrawn-thin-rim-december-2026).
+All 1,018 builds then passed Revit's vertex verification, with no failures.
+
+Revit-measured maximum over every valid cell, old points (before the climb) against the
+fixed points, in centimeters:
+
+| Budget | Median | 95th percentile | Median RMS | Uncovered | Parcels over 0.5 m |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,600 | 7.52 -> 4.69 | 30.73 -> 17.91 | 1.18 -> 1.08 | 0 -> 0 | 11 -> 5 |
+| 15,000 | 0.05 -> 0.05 | 2.94 -> 1.77 | 0.00 -> 0.00 | 0 -> 0 | 0 -> 0 |
+
+At 1,600 points seven parcels rose by more than 1 cm. Parcel 115 rose from 8.8 cm to
+5.63 m: an outline vertex at the end of a one-cell strip of rim lost the interior point
+that had shielded it. That hazard predates the climb; before it, parcels 131 (2.07 m), 491
+(2.64 m), 344 (1.24 m) and 505 (1.18 m) were affected. Parcel 511, whose rim exceeds the
+budget, measured 3.38 m both times. Giving Revit a point at every outline vertex, with a
+height from the grid, would remove the extrapolation; that is a change to the Revit
+pipeline and was not made.
+
+Offline, the fix costs a little of the climb's gain. Field median maximum at 1,600 points
+is 3.65 cm (3.55 cm before the fix, 5.42 cm before the climb), the 95th percentile 15.98 cm
+(15.75, 25.60), and median RMS 1.06 cm (1.04, 1.09). Median run time is 1,013 ms (477 ms
+before the climb). Either-diagonal maximum on the national windows, median and 95th
+percentile:
+
+| Budget | Windows | Before the climb | Before the fix | With the fix |
+| ---: | --- | ---: | ---: | ---: |
+| 800 | all 515 | 9.89 / 22.80 | 4.40 / 10.35 | 5.41 / 11.57 |
+| 800 | held-out 104 | 9.96 / 21.83 | 4.02 / 9.34 | 5.17 / 10.64 |
+| 1,600 | all 515 | 5.74 / 14.23 | 2.22 / 5.04 | 2.36 / 5.57 |
+| 1,600 | held-out 104 | 5.39 / 13.22 | 2.13 / 4.68 | 2.24 / 4.75 |
+
+Against the earliest selection, one window's either-diagonal maximum rose, by 0.15 cm at
+800 points; none rose at 1,600.
 
 ### Source agreement by ground cover
 

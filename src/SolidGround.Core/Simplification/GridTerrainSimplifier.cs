@@ -257,8 +257,9 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
 
     // Compare the original selection with same-size alternatives on the offline triangulation:
     // a batched reconstruction from measured residuals, greedy insertion that keeps the boundary
-    // and coverage picks, lean greedy insertion that keeps only the rim around missing data and
-    // the grid corners, and thin greedy insertion that keeps only that rim's convex corners.
+    // and coverage picks, and lean greedy insertion that keeps only the rim on the grid edge and
+    // around missing data. Every rim cell stays: Revit triangulates the parcel outline's own vertices
+    // with the points, so a rim run without points lets an outline vertex pull cells far off.
     // Prefer fewer uncovered centers. At equal coverage accept a replacement only when neither
     // maximum nor RMS rises; then prefer the lowest maximum, then the lowest RMS.
     // The best few alternatives also compete after exchanging interior points to lower their error.
@@ -287,8 +288,8 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
                 [.. original.Take(original.Count * share / 100)], ranked, total, token));
         }
 
-        // Lean alternatives free grid-edge cells and coverage picks for greedy placement. The rim
-        // around missing data and the valid grid corners stay fixed so triangles cannot bridge gaps.
+        // Lean alternatives free coverage picks and interior structural cells for greedy placement. The
+        // rim on the grid edge and around missing data stays fixed so triangles cannot bridge gaps.
         List<Candidate> rim = [.. structural.Where(c => IsRequiredRim(grid, c))];
         if (rim.Count >= 3 && rim.Count < structural.Count + coverage.Count)
         {
@@ -297,20 +298,6 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
             {
                 int seedCount = Math.Min((total - rim.Count) * share / 100, ranked.Count);
                 builders.Add(() => GreedyInsertion(grid, rim, [], pool, [.. ranked.Take(seedCount)], ranked, total, token));
-            }
-        }
-
-        // Thin alternatives also free the straight and inward-stepping cells of the rim around missing data.
-        // Only convex corners stay fixed, plus any freed cell that the coverage check shows is needed.
-        List<Candidate> thin = ThinRim(grid, structural, rim.Count, new Selection(structural, coverage, original), baseline.Gaps, Analyze);
-        if (thin.Count >= 3 && thin.Count < rim.Count)
-        {
-            var fixedThin = thin.ToHashSet();
-            List<Candidate> pool = [.. ranked, .. structural.Where(c => !fixedThin.Contains(c))];
-            foreach (int share in GreedySeedPercentages)
-            {
-                int seedCount = Math.Min((total - thin.Count) * share / 100, ranked.Count);
-                builders.Add(() => GreedyInsertion(grid, thin, [], pool, [.. ranked.Take(seedCount)], ranked, total, token));
             }
         }
 
@@ -502,56 +489,13 @@ public sealed class GridTerrainSimplifier : ITerrainSimplifier
         }
     }
 
-    // Rim cells with at least four of eight neighbors missing or off the grid: convex corners of the valid
-    // region, which a triangulation of the remaining cells could not reach. Freed cells next to any newly
-    // uncovered center return, up to ten times; an empty list means no thinner rim kept coverage.
-    private static List<Candidate> ThinRim(ElevationGrid grid, List<Candidate> structural, int leanCount,
-        Selection current, int gaps, Func<Selection, TerrainErrorReport> analyze)
-    {
-        const int MaximumRepairs = 10;
-        int rows = grid.RowCount, columns = grid.ColumnCount;
-        var keep = new HashSet<Candidate>(structural.Where(c => MissingOrOffGrid(c) >= 4));
-        if (keep.Count >= leanCount) return [];
-        for (int attempt = 0; ; attempt++)
-        {
-            var report = analyze(new([.. structural.Where(keep.Contains)], current.Coverage, current.Interior));
-            if (report.UncoveredCellCount <= gaps) return [.. structural.Where(keep.Contains)];
-            if (attempt == MaximumRepairs || keep.Count >= leanCount) return [];
-            var measured = new bool[rows, columns];
-            foreach (CellResidual m in report.Measurements) measured[m.Row, m.Column] = true;
-            var uncovered = new bool[rows, columns];
-            for (int r = 0; r < rows; r++)
-                for (int c = 0; c < columns; c++)
-                    uncovered[r, c] = !measured[r, c] && grid.GetElevation(r, c) is not null;
-            int before = keep.Count;
-            foreach (Candidate c in structural)
-            {
-                if (keep.Contains(c)) continue;
-                for (int r = Math.Max(0, c.Row - 1); r <= Math.Min(rows - 1, c.Row + 1) && !keep.Contains(c); r++)
-                    for (int col = Math.Max(0, c.Column - 1); col <= Math.Min(columns - 1, c.Column + 1); col++)
-                        if (uncovered[r, col]) { keep.Add(c); break; }
-            }
-            if (keep.Count == before) return [];
-        }
-
-        int MissingOrOffGrid(Candidate c)
-        {
-            int count = 0;
-            for (int r = c.Row - 1; r <= c.Row + 1; r++)
-                for (int col = c.Column - 1; col <= c.Column + 1; col++)
-                    if ((r != c.Row || col != c.Column) && (r < 0 || col < 0 || r >= rows || col >= columns || grid.GetElevation(r, col) is null))
-                        count++;
-            return count;
-        }
-    }
-
-    // A structural cell that must stay fixed in a lean alternative: it touches an in-grid
-    // NODATA or excluded cell, or it is a grid corner.
+    // A structural cell that must stay fixed in a lean alternative: it lies on the grid edge or touches
+    // an in-grid NODATA or excluded cell. A parcel grid is cropped to the parcel, so its edge cells are rim.
     private static bool IsRequiredRim(ElevationGrid grid, Candidate c)
     {
-        if ((c.Row == 0 || c.Row == grid.RowCount - 1) && (c.Column == 0 || c.Column == grid.ColumnCount - 1)) return true;
-        for (int r = Math.Max(0, c.Row - 1); r <= Math.Min(grid.RowCount - 1, c.Row + 1); r++)
-            for (int col = Math.Max(0, c.Column - 1); col <= Math.Min(grid.ColumnCount - 1, c.Column + 1); col++)
+        if (c.Row == 0 || c.Row == grid.RowCount - 1 || c.Column == 0 || c.Column == grid.ColumnCount - 1) return true;
+        for (int r = c.Row - 1; r <= c.Row + 1; r++)
+            for (int col = c.Column - 1; col <= c.Column + 1; col++)
                 if (grid.GetElevation(r, col) is null) return true;
         return false;
     }
