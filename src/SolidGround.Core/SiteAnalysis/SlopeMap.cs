@@ -13,18 +13,25 @@ public sealed record SlopeMap(Shape[] Bands, IReadOnlyList<Downhill> Arrows, dou
     {
         if (row < 1 || col < 1 || row >= grid.RowCount - 1 || col >= grid.ColumnCount - 1) return null;
         var horizontal = grid.HorizontalReference.Unit.LinearUnit!.Value;
+        return Gradient(grid.CellSizeX, grid.CellSizeY, grid.RowOrder, (y, x) =>
+            grid.GetElevation(row + y, col + x) is double z
+                ? LengthConverter.Convert(z, grid.VerticalReference.Unit, horizontal) : null);
+    }
+
+    internal static (double Grade, double Angle)? Gradient(double dx, double dy, GridRowOrder order,
+        Func<int, int, double?> sample)
+    {
         double east = 0, north = 0;
         for (int y = -1; y <= 1; y++)
         for (int x = -1; x <= 1; x++)
         {
-            if (grid.GetElevation(row + y, col + x) is not double z) return null;
-            double h = LengthConverter.Convert(z, grid.VerticalReference.Unit, horizontal);
+            if (sample(y, x) is not double h) return null;
             east += x * (y == 0 ? 2 : 1) * h;
             north += y * (x == 0 ? 2 : 1) * h;
         }
-        east /= 8 * grid.CellSizeX;
-        north /= 8 * grid.CellSizeY;
-        if (grid.RowOrder == GridRowOrder.NorthToSouth) north = -north;
+        east /= 8 * dx;
+        north /= 8 * dy;
+        if (order == GridRowOrder.NorthToSouth) north = -north;
         return (100 * Math.Sqrt(east * east + north * north), Math.Atan2(-north, -east));
     }
 
@@ -46,6 +53,14 @@ public sealed record SlopeMap(Shape[] Bands, IReadOnlyList<Downhill> Arrows, dou
         int rows = (int)Math.Ceiling(box.Height / dy), cols = (int)Math.Ceiling(box.Width / dx);
         double x0 = box.MinX + dx / 2, y0 = box.MinY + dy / 2;
         var field = new (double Grade, double Angle)?[rows, cols];
+        SampleFaces(triangles, x0, y0, dx, dy, rows, cols, (r, k, _, east, north) =>
+            field[r,k] = (100 * Math.Sqrt(east * east + north * north), Math.Atan2(-north,-east)));
+        return Classify(lot, dx, dy, box.MinX, y0, dy, rows, cols, (r,c) => field[r,c]);
+    }
+
+    internal static void SampleFaces(IEnumerable<(CoordinateZ A, CoordinateZ B, CoordinateZ C)> triangles,
+        double x0, double y0, double dx, double dy, int rows, int cols, Action<int,int,double,double,double> accept)
+    {
         foreach (var (a,b,c) in triangles)
         {
             double u = b.X - a.X, v = b.Y - a.Y, w = c.X - a.X, t = c.Y - a.Y;
@@ -63,13 +78,12 @@ public sealed record SlopeMap(Shape[] Bands, IReadOnlyList<Downhill> Arrows, dou
                 double x = x0 + k * dx - a.X, y = y0 + r * dy - a.Y;
                 double i = (x * t - y * w) / det, j = (u * y - v * x) / det;
                 if (i >= -1e-10 && j >= -1e-10 && i + j <= 1 + 1e-10)
-                    field[r,k] = (100 * Math.Sqrt(east * east + north * north), Math.Atan2(-north,-east));
+                    accept(r, k, a.Z + x * east + y * north, east, north);
             }
         }
-        return Classify(lot, dx, dy, box.MinX, y0, dy, rows, cols, (r,c) => field[r,c]);
     }
 
-    private static SlopeMap Classify(Shape lot, double dx, double dy, double left, double y0, double step,
+    internal static SlopeMap Classify(Shape lot, double dx, double dy, double left, double y0, double step,
         int rows, int columns, Func<int,int,(double Grade, double Angle)?> sample)
     {
         var factory = lot.Factory;

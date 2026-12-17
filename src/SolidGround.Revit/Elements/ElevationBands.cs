@@ -46,6 +46,17 @@ internal static class ElevationBands
     // Triangulating a nominally vertical skirt can produce a small positive XY area.
     internal static bool IsTop(XYZ a, XYZ b, XYZ c) => (b - a).CrossProduct(c - a).Normalize().Z > 1e-5;
 
+    // Retain Revit face connectivity. Recover the exact vertex when exported mesh
+    // coordinates identify one and only one editor position at float precision.
+    internal static IEnumerable<(XYZ A, XYZ B, XYZ C)> Precise(Toposolid top)
+    {
+        static (float, float, float) Key(XYZ p) => ((float)p.X, (float)p.Y, (float)p.Z);
+        var vertices = top.GetSlabShapeEditor().SlabShapeVertices.Cast<SlabShapeVertex>()
+            .Select(v => v.Position).GroupBy(Key).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single());
+        XYZ Resolve(XYZ p) => vertices.GetValueOrDefault(Key(p), p);
+        foreach (var (a, b, c) in Read(top)) yield return (Resolve(a), Resolve(b), Resolve(c));
+    }
+
     internal static Color Shade(int index, int count)
     {
         Color[] colors = [new(132,185,189),new(169,207,196),new(202,224,195),new(224,231,187),

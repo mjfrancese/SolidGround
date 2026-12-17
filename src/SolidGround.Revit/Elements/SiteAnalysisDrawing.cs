@@ -99,7 +99,8 @@ internal static partial class SiteDrawing
             foreach (var part in Parts(item)) yield return part;
     }
 
-    private static LiveSheets DrawAnalysis(Document doc, Analysis data, string number, string source, PropertyLine parcel, ViewPlan plan, string shape, LiveSheets? prior = null, bool dimensions = true)
+    private static LiveSheets DrawAnalysis(Document doc, Analysis data, string number, string source, PropertyLine parcel, ViewPlan plan, string shape, LiveSheets? prior = null, bool dimensions = true,
+        SlopeGrid? grid = null, string? layout = null)
     {
         if (prior == null)
         {
@@ -136,7 +137,7 @@ internal static partial class SiteDrawing
             .Select(r => new RingStart(r.Coordinate.X - r.EnvelopeInternal.Centre.X,
                 r.Coordinate.Y - r.EnvelopeInternal.Centre.Y, NetTopologySuite.Algorithm.Orientation.IsCCW(r.Coordinates))).ToArray();
         return new(pagesByKey, data.Crs, source, data.Slope.PitchX, data.Slope.PitchY, shape, starts,
-            FromEditedSurface: prior != null);
+            FromEditedSurface: prior != null || grid != null, Grid: grid, Layout: layout);
 
         void Page(string suffix, string name, string heading, BoundaryRun[]? runs)
         {
@@ -193,7 +194,7 @@ internal static partial class SiteDrawing
             ink.Note(11.1, 1.42, "GRID NORTH   |   " + data.Crs, bold, right: true);
             ink.Note(.65, .69, suffix == "F" ? $"{FloodScreen.Source}   |   {data.Flood!.Checked:MMM d, yyyy} UTC" :
                 source.Length <= 85 ? source : "See embedded terrain provenance for source details.");
-            ink.Note(11.77, 1.43, runs != null ? "PROPERTY   |   Revit property line" : suffix == "S" ? prior == null ? "SLOPE   |   Original elevation grid" : "SLOPE   |   Edited Revit surface" : "SOURCE   |   Original parcel at creation", bold);
+            ink.Note(11.77, 1.43, runs != null ? "PROPERTY   |   Revit property line" : suffix == "S" ? grid != null ? "SLOPE   |   Source + model edits" : prior == null ? "SLOPE   |   Original elevation grid" : "SLOPE   |   Edited Revit surface" : "SOURCE   |   Original parcel at creation", bold);
             string status = ink.Ids[^1];
             ink.Rule(.75, 1.65, 1.75, 1.65, weight: 9);
             ink.Rule(1.75, 1.65, 2.75, 1.65, weight: 2);
@@ -359,7 +360,7 @@ internal static partial class SiteDrawing
                     }
                 }
                 ink.Note(11.77, 3.8, "Arrowheads point downhill. Color shows grade.", bold);
-                ink.Note(11.77, 3.4, prior != null ? $"Model samples   |   {data.Slope.PitchX:F2} × {data.Slope.PitchY:F2} ft" : $"3 × 3 cells   |   {data.Slope.PitchX:F2} × {data.Slope.PitchY:F2} ft each");
+                ink.Note(11.77, 3.4, prior != null && grid == null ? $"Model samples   |   {data.Slope.PitchX:F2} × {data.Slope.PitchY:F2} ft" : $"3 × 3 cells   |   {data.Slope.PitchX:F2} × {data.Slope.PitchY:F2} ft each");
                 ink.Note(11.77, 3, "10% grade means 1 ft of rise over 10 ft of run.");
                 ink.Note(11.77, 2.6, "Field-check drainage and critical grades.");
             }

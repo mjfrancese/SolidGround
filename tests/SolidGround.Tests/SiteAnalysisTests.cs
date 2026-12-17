@@ -17,6 +17,47 @@ public sealed class SiteAnalysisTests
             1, 1, GridAnchorConvention.LowerLeftCorner, order, cells);
 
     [Theory]
+    [InlineData(GridRowOrder.NorthToSouth, LengthUnit.UsSurveyFoot)]
+    [InlineData(GridRowOrder.SouthToNorth, LengthUnit.InternationalFoot)]
+    public void EditsUseOriginalGridAndMatchIndependentFullSlopeMap(GridRowOrder order, LengthUnit unit)
+    {
+        var cells = new double?[9, 9];
+        for (int r = 0; r < 9; r++)
+        for (int c = 0; c < 9; c++)
+            cells[r, c] = 100 + .03 * c + .07 * r + (c == 3 ? 1 : c == 5 ? -1 : 0);
+        cells[2, 2] = null;
+        double f = LengthConverter.Convert(1, LengthUnit.Meter, unit);
+        var lot = new GeometryFactory().ToGeometry(new Envelope(0, 9 * f, 0, 9 * f));
+        CoordinateZ Point(int x, int y, double raise) =>
+            new((x + .5) * f, (y + .5) * f, (x == 4 && y == 4 ? raise : 0) * f);
+        IEnumerable<(CoordinateZ, CoordinateZ, CoordinateZ)> Mesh(double raise)
+        {
+            for (int y = 0; y < 8; y++)
+            for (int x = 0; x < 8; x++)
+            {
+                var a = Point(x, y, raise);
+                var b = Point(x + 1, y + 1, raise);
+                yield return (a, Point(x + 1, y, raise), b);
+                yield return (a, b, Point(x, y + 1, raise));
+            }
+        }
+        var original = SlopeGrid.Create(Grid(cells, order), new(0, 0), unit, Mesh(0));
+        var edited = JsonSerializer.Deserialize<SlopeGrid>(JsonSerializer.Serialize(original))!.Update(Mesh(.5));
+        Assert.Equal(original.Update(Mesh(.5), full: true).Samples, edited.Samples);
+        Assert.Equal(original.Samples, edited.Update(Mesh(0)).Samples);
+        Assert.All(edited.Update([]).Samples, value => Assert.Null(value));
+        Assert.Null(edited.Samples[3 * 9 + 3]);
+        cells[4, 4] += .5;
+        var expected = SlopeMap.Calculate(Grid(cells, order), lot, new(0, 0), unit);
+        var actual = edited.Map(lot);
+        for (int i = 0; i < actual.Bands.Length; i++)
+            Assert.True(expected.Bands[i].EqualsExact(actual.Bands[i]));
+        Assert.Equal(expected.Arrows.Count, actual.Arrows.Count);
+        for (int i = 0; i < expected.Arrows.Count; i++)
+            Assert.Equal(expected.Arrows[i].Angle, actual.Arrows[i].Angle, 9);
+    }
+
+    [Theory]
     [InlineData(GridRowOrder.NorthToSouth, 1)]
     [InlineData(GridRowOrder.SouthToNorth, -1)]
     public void GradeUsesHorizontalRunAndDownhillDirection(GridRowOrder order, int sign)

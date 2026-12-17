@@ -1,4 +1,5 @@
 ﻿// Rebuild the local review from completed evidence only. Run from the repository root.
+import {residualSummary,reviewMark} from './accuracy.mjs';
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
@@ -40,18 +41,20 @@ function sample(a,x,y,w,h){
  const u=x-i,v=y-j;
  return (1-v)*((1-u)*z[0]+u*z[1])+v*((1-u)*z[2]+u*z[3]);
 }
-function control(input,source,model){
- const mark=controls.find(a=>a.id===input.id)?.marks[0];
+function control(input,source,model,standard){
+ const tract=controls.find(a=>a.id===input.id);
+ const mark=tract?.marks[0];
  if(!mark)return null;
  const grade=grades.find(a=>a.id===input.id);
  const x=mark.x-input.x-.5,y=input.h-.5-(mark.y-input.y);
- const ground=grade?.offsetMeters==null?null:mark.orthometricHeightMeters-grade.offsetMeters;
+ const review=reviewMark(mark,tract,input,grade);
+ const ground=review.reasons.length?null:mark.orthometricHeightMeters-grade.offsetMeters;
  const residual=values=>{
    if(ground==null||!values)return null;
    const z=sample(values,x,y,input.w,input.h);
    return z==null?null:z-ground;
  };
- return {x,y,ground,source:residual(source),native:residual(model),status:grade?.status||'Unreviewed',
+ return {x,y,ground,review,source:residual(source),native:residual(model),standard:residual(standard),status:grade?.status||'Unreviewed',
    reason:grade?.reason,year:grade?.lastObservationYear,offset:grade?.offsetMeters};
 }
 function context(c) {
@@ -80,12 +83,13 @@ for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
  row.failure=fs.existsSync(err)?fs.readFileSync(err,'utf8').trim():null;
  row.warnings=fs.existsSync(warnings)?fs.readFileSync(warnings,'utf8').trim().split(/\r?\n/):[];
  row.views=['plan','iso'].every(k=>fs.existsSync(out+code+'/'+k+'.png'));
- row.control=control(input,source,primary?.heights);
+ const standardResult=read(out+code+'s.json');
+ row.control=control(input,source,primary?.heights,standardResult?.heights);
  const secondary=out+code+'s';
  row.standardFailure=fs.existsSync(secondary+'.error')?fs.readFileSync(secondary+'.error','utf8').trim():null;
  row.standardWarnings=fs.existsSync(secondary+'.warnings')?fs.readFileSync(secondary+'.warnings','utf8').trim().split(/\r?\n/):[];
  let native=null,standardNative=null;
- for(const [key,id,r] of [['native',code,primary],['standardNative',code+'s',read(out+code+'s.json')]]){
+ for(const [key,id,r] of [['native',code,primary],['standardNative',code+'s',standardResult]]){
    if(!r)continue;
    if(bindings){
      const prefix=site+code+(key==='native'?'':'.standard');
@@ -95,10 +99,11 @@ for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
        throw Error('Revit evidence is no longer current for '+id);
    }
    if(r.heights.length!==source.length)throw Error('Mismatched native grid '+code);
+   const outside=[];
    let measured=0,gaps=0,unsupported=0,max=null,squares=0,worst=null;
    const residuals=source.map((v,i)=>{
      const z=r.heights[i];
-     if(v==null){if(z!=null)unsupported++;return null}
+     if(v==null){if(z!=null){unsupported++;outside.push(i)}return null}
      if(z==null){gaps++;return null}
      const delta=z-v;measured++;squares+=delta*delta;
      if(max==null||Math.abs(delta)>max){max=Math.abs(delta);worst=i}
@@ -107,7 +112,7 @@ for(const file of fs.readdirSync(site).filter(n=>/^\d+\.json$/.test(n)).sort()){
    if(measured+gaps!==s.valid)throw Error('Unaccounted cells '+code);
    if(key==='native')native=residuals;
    else standardNative=residuals;
-   const stats=row[key]={measured,gaps,unsupported,max,worst,rms:measured?Math.sqrt(squares/measured):null,areaDelta:r.area-s.area};
+   const stats=row[key]={...residualSummary(residuals),outside,measured,gaps,unsupported,max,worst,rms:measured?Math.sqrt(squares/measured):null,areaDelta:r.area-s.area};
    const sheet=row.sheets?.[key==='native'?'reduced':'standard'];
    if(sheet){
      const base=dir+sheet.pdf.slice(0,-4);
@@ -164,5 +169,7 @@ const template=fs.readFileSync('scripts/TerrainBench/field.html','utf8')
  .replace('/* SECTIONS */{}',()=>JSON.stringify(sections))
  .replace('/* EDGE DATA */',['imperial-index.js'].filter(file=>fs.existsSync(dir+file))
    .map(file=>"load('"+file+"');").join(''));
-write(dir+'dashboard.html',template.replace('/* DRAWING */',()=>fs.readFileSync('scripts/TerrainBench/drawing.js','utf8')));
+const benchmark=fs.existsSync(dir+'nativeanalysis/candidate.html')?
+  '<a href="nativeanalysis/candidate.html">Source-preserving slope trials and PDFs</a>':'';
+write(dir+'dashboard.html',template.replace('<!-- SLOPE TRIAL -->',benchmark).replace('/* DRAWING */',()=>fs.readFileSync('scripts/TerrainBench/drawing.js','utf8')));
 console.log(rows.length,'attempted,',rows.filter(r=>r.native).length,'native,',rows.filter(r=>r.standardNative).length,'standard native,',rows.filter(r=>r.context).length,'context');

@@ -1,6 +1,7 @@
 using Autodesk.Revit.DB;
 using SolidGround.Core.Exports;
 using SolidGround.Core.Provenance;
+using SolidGround.Core.SiteAnalysis;
 using SolidGround.Core.Units;
 using SolidGround.Revit.Geometry;
 using SolidGround.Revit.Provenance;
@@ -450,7 +451,9 @@ internal static partial class SiteDrawing
         }
         var state = new SiteState(top.UniqueId, parcel.UniqueId, sheet.UniqueId, planPort.UniqueId, isoPort.UniqueId,
             datum, unit, frame.VerticalReference.Datum.ToString(), points.Count, [], indexLines.UniqueId, Relief: relief.UniqueId,
-            Live: analysis == null ? null : DrawAnalysis(doc, analysis, number, source, parcel, plan, ShapeKey(top)));
+            Live: analysis == null ? null : DrawAnalysis(doc, analysis, number, source, parcel, plan, ShapeKey(top),
+                grid: SlopeGrid.Create(cut.Source, new(frame.Origin.X, frame.Origin.Y), unit, RelativeFaces(top, unit)),
+                layout: ShapeKey(top, true)));
         var result = Refresh(doc, top, parcel, sheet, surface, state);
         StartingViewSettings.GetStartingViewSettings(doc).ViewId = sheet.Id;
         if (tx.Commit() != TransactionStatus.Committed || failures.HasBlockingFailure)

@@ -8,21 +8,31 @@ namespace SolidGround.Revit.Elements;
 internal sealed record LivePage(string Sheet, string View, string Port, string Status, string[] Content);
 internal sealed record RingStart(double X, double Y, bool Counterclockwise);
 internal sealed record LiveSheets(Dictionary<string, LivePage> Pages, string Crs, string Source, double Dx, double Dy, string Shape, RingStart[] Starts,
-    bool FromEditedSurface = false);
+    bool FromEditedSurface = false, SlopeGrid? Grid = null, string? Layout = null);
 
 internal static partial class SiteDrawing
 {
     // An elevation datum change alone cannot change grade. Ignore uniform Z offsets.
-    private static string ShapeKey(Toposolid top)
+    private static string ShapeKey(Toposolid top, bool layoutOnly = false)
     {
         var vertices = top.GetSlabShapeEditor().SlabShapeVertices.Cast<SlabShapeVertex>().Select(v => v.Position).ToArray();
         double baseZ = vertices.Min(p => p.Z);
         var points = vertices.Select(p => ((long)Math.Round(p.X * 1e6), (long)Math.Round(p.Y * 1e6),
-            (long)Math.Round((p.Z - baseZ) * 1e6))).Distinct().Order();
+            layoutOnly ? 0L : (long)Math.Round((p.Z - baseZ) * 1e6))).Distinct().Order();
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         foreach (var (x,y,z) in points) { writer.Write(x); writer.Write(y); writer.Write(z); }
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream.ToArray()));
+    }
+
+    private static IEnumerable<(N.CoordinateZ, N.CoordinateZ, N.CoordinateZ)> RelativeFaces(Toposolid top, LengthUnit unit)
+    {
+        double factor = LengthConverter.Convert(1, LengthUnit.InternationalFoot, unit);
+        double offset = top.get_Parameter(BuiltInParameter.TOPOSOLID_HEIGHTABOVELEVEL_PARAM).AsDouble()
+            + ((Level)top.Document.GetElement(top.LevelId)).ProjectElevation;
+        N.CoordinateZ Point(XYZ p) => new(p.X * factor, p.Y * factor, (p.Z - offset) * factor);
+        foreach (var (a, b, c) in ElevationBands.Precise(top))
+            if (ElevationBands.IsTop(a, b, c)) yield return (Point(a), Point(b), Point(c));
     }
 
     internal static SiteState UpdateAnalysis(Document doc, Toposolid top, PropertyLine parcel, ViewSheet sheet,
@@ -74,10 +84,13 @@ internal static partial class SiteDrawing
             N.CoordinateZ FeetPoint(XYZ p) => new(p.X * f, p.Y * f, p.Z * f);
             var faces = ElevationBands.Read(top).Where(t => ElevationBands.IsTop(t.A,t.B,t.C))
                 .Select(t => (FeetPoint(t.A), FeetPoint(t.B), FeetPoint(t.C)));
-            var slopes = SlopeMap.FromSurface(lot, live.Dx, live.Dy, faces);
+            // A changed horizontal footprint cannot be differenced against the original mesh.
+            var grid = live.Grid != null && live.Layout == ShapeKey(top, true)
+                ? live.Grid.Update(RelativeFaces(top, state.Unit)) : null;
+            var slopes = grid?.Map(lot) ?? SlopeMap.FromSurface(lot, live.Dx, live.Dy, faces);
             var plan = (ViewPlan)doc.GetElement(((Viewport)doc.GetElement(state.PlanPort)).ViewId);
             var next = DrawAnalysis(doc, new(lot, slopes, null, state.Unit, live.Crs, scale, runs),
-                sheet.SheetNumber, live.Source, parcel, plan, shape, live, parcelChanged);
+                sheet.SheetNumber, live.Source, parcel, plan, shape, live, parcelChanged, grid, live.Layout);
             if (parcelChanged)
             {
                 foreach (var (key, page) in next.Pages)
