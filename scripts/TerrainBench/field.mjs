@@ -1,5 +1,5 @@
 ﻿// Rebuild the local review from completed evidence only. Run from the repository root.
-import {residualSummary,reviewMark} from './accuracy.mjs';
+import {residualSummary,reviewMark,publishedMark} from './accuracy.mjs';
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
@@ -9,6 +9,8 @@ const read=p=>fs.existsSync(p)?JSON.parse(fs.readFileSync(p)):null;
 const write=(path,text)=>{fs.writeFileSync(path+'.tmp',text);fs.renameSync(path+'.tmp',path)};
 const controls=read('artifacts/control/control-tracts-extended.json')?.selected||[];
 const grades=read('artifacts/control/grade-all.json')||read('artifacts/control/grade.json')||[];
+const sheets=['datasheets','datasheets-extended'].flatMap(name=>read('artifacts/control/'+name+'.json')||[]);
+const acquisitions=read('artifacts/ground/acquisitions.json')||{};
 const rows=[];
 const address=read(dir+'address-summary.json');
 const bindings=read(out+'bindings.json');
@@ -43,8 +45,10 @@ function sample(a,x,y,w,h){
 }
 function control(input,source,model,standard){
  const tract=controls.find(a=>a.id===input.id);
- const mark=tract?.marks[0];
- if(!mark)return null;
+ const raw=tract?.marks[0];
+ if(!raw)return null;
+ const mark=publishedMark(raw,tract,sheets.find(s=>s.pid===raw.pid));
+ const dates=acquisitions[input.code];
  const grade=grades.find(a=>a.id===input.id);
  const x=mark.x-input.x-.5,y=input.h-.5-(mark.y-input.y);
  const review=reviewMark(mark,tract,input,grade);
@@ -54,7 +58,7 @@ function control(input,source,model,standard){
    const z=sample(values,x,y,input.w,input.h);
    return z==null?null:z-ground;
  };
- return {x,y,ground,review,source:residual(source),native:residual(model),standard:residual(standard),status:grade?.status||'Unreviewed',
+ return {x,y,ground,review,collection:dates&&dates.tile===input.source.url?[dates.begin,dates.end]:null,source:residual(source),native:residual(model),standard:residual(standard),status:grade?.status||'Unreviewed',
    reason:grade?.reason,year:grade?.lastObservationYear,offset:grade?.offsetMeters};
 }
 function context(c) {
@@ -169,7 +173,8 @@ const template=fs.readFileSync('scripts/TerrainBench/field.html','utf8')
  .replace('/* SECTIONS */{}',()=>JSON.stringify(sections))
  .replace('/* EDGE DATA */',['imperial-index.js'].filter(file=>fs.existsSync(dir+file))
    .map(file=>"load('"+file+"');").join(''));
+const ground=fs.existsSync(dir+'ground.html')?'<a href="ground.html">Independent ground checks</a>':'';
 const benchmark=fs.existsSync(dir+'nativeanalysis/candidate.html')?
   '<a href="nativeanalysis/candidate.html">Source-preserving slope trials and PDFs</a>':'';
-write(dir+'dashboard.html',template.replace('<!-- SLOPE TRIAL -->',benchmark).replace('/* DRAWING */',()=>fs.readFileSync('scripts/TerrainBench/drawing.js','utf8')));
+write(dir+'dashboard.html',template.replace('<!-- SLOPE TRIAL -->',[ground,benchmark].filter(Boolean).join(' &nbsp; | &nbsp; ')).replace('/* DRAWING */',()=>fs.readFileSync('scripts/TerrainBench/drawing.js','utf8')));
 console.log(rows.length,'attempted,',rows.filter(r=>r.native).length,'native,',rows.filter(r=>r.standardNative).length,'standard native,',rows.filter(r=>r.context).length,'context');
