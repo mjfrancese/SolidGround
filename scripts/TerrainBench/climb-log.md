@@ -127,3 +127,10 @@ live check (artifacts/fieldlive), |offline - Revit| max at 1,600 points: median 
 15,000-point builds over 1 cm, and the box and radius runs over 1 cm (29 and 25 of 100) lie between the
 offline max and the cocircular-group tie bound, with Revit's worst cell in a tie group; Revit is never
 lower. On b59b47d the stations cut the worst disagreement from 103.95 to 12.03 cm.
+
+### The two parcels still over 0.5 m at 1,600 points are budget-limited (2026-12-17)
+505 (1.14 km of outline around 3.9 ha, 5.2 m of relief) and 511 (one polygon with nine holes, 3.20 km
+of outline around 2.2 ha) are the only live parcels over 0.5 m at 1,600 points (0.60 m and 1.53 m). At
+1 m cells, 511's outline alone holds about twice the 1,600-point budget before any interior point, and
+505 keeps about 460 interior points for 39,176 cells. At the shipped 15,000-point default the live maxima
+are 8.3 cm and 4.2 cm. The remedy is the budget, not the simplifier; no change made.

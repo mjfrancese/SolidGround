@@ -1,6 +1,6 @@
 # Revit 2027 usability and Phase 4A runtime checks
 
-Status: prepared; no runtime result is recorded. Issues #43, #44, #48, #50, #52, and #60 require this evidence before release/closure. The local WPF lane does not prove native Revit transaction or geometry behavior.
+Status: a first runtime pass on 2026-12-17 is recorded in [revit-0.2.0-runtime-evidence.md](revit-0.2.0-runtime-evidence.md), with each case marked passed, failed or not run. Issues #43, #44, #48, #50, #52, and #60 require this evidence before release/closure. The local WPF lane does not prove native Revit transaction or geometry behavior.
 
 Computer use remains off. A person operates Revit using the normal signed build/deploy/restart loop. Use a disposable project and synthetic fixtures or the public example site. Keep private model paths, addresses, parcel identifiers, screenshots, and full local logs out of this public repository and GitHub.
 
