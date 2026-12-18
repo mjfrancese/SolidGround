@@ -9,6 +9,7 @@ using SolidGround.Core.Processing;
 using SolidGround.Core.Provenance;
 using SolidGround.Core.Sources;
 using SolidGround.Core.Sources.OpenTopography;
+using SolidGround.Core.Transformations;
 using SolidGround.Core.Units;
 using SolidGround.Core.Workflow;
 using SolidGround.Revit.Settings;
@@ -862,9 +863,10 @@ internal sealed partial class SolidGroundDialogViewModel : ObservableObject
         InvalidateFloorReference();
     }
 
-    private static readonly HorizontalReference Wgs84Reference = new(
-        "WGS 84", "World Geodetic System 1984", HorizontalReferenceKind.Geographic,
-        HorizontalUnit.DecimalDegrees, HorizontalAxisOrder.LongitudeLatitude);
+    // The canonical WGS 84 reference every parcel source and the fetch-envelope planner use; a hand-written
+    // equivalent compares unequal there and rejects pasted or browsed polygons.
+    private static readonly HorizontalReference Wgs84Reference =
+        WellKnownTextReferenceParser.Parse(ProjNetHorizontalCoordinateTransformFactory.Wgs84WellKnownText).Horizontal;
 
     private void RefreshEstimate()
     {

@@ -112,6 +112,8 @@ public sealed class SolidGroundDialogResumeTests
             Assert.Equal(DialogAoiSource.ExplicitArea, result.AoiSource);
             ParcelGeometryAoi area = Assert.IsType<ParcelGeometryAoi>(result.Aoi);
             Assert.Equal(0d, area.Buffer.Value);
+            // Live fetch plans its request envelope from this area; it accepts only the canonical WGS 84 reference.
+            Assert.NotNull(ParcelFetchEnvelopePlanner.Build(area, LinearDistance.Zero));
         });
     }
 
