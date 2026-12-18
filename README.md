@@ -2,7 +2,7 @@
 
 SolidGround is a free, open-source Revit 2027 add-in that turns real, measured ground elevation data into a native Revit terrain surface for one property — clipped to the parcel, simplified to a safe size, and labeled with a record of exactly where the data came from. It's built for architects, designers, and builders who want a quick, real terrain surface instead of a flat pad or hand-traced contours.
 
-**Status:** version 0.2.1 was released 2026-12-17, with the guided workflow described below. See [Status and roadmap](#status-and-roadmap) below.
+**Status:** version 0.2.2 was released 2026-12-18, with the guided workflow described below. See [Status and roadmap](#status-and-roadmap) below.
 
 ## Contents
 
@@ -119,6 +119,8 @@ Other real limitations, honestly listed:
 - **A smooth-looking surface under trees isn't proof of accuracy.** Where the ground was hard to see from the air, the delivered surface fills the gap by estimating between nearby points — and that estimate can look just as smooth as a directly measured area. SolidGround can't tell the difference from the data alone, and doesn't pretend otherwise.
 
 ## Status and roadmap
+
+**Version 0.2.2** was released on 2026-12-18. It fixes two Create-window issues: Back from a bounding box, radius or polygon now returns to the Location step, and a parcel that contains the location says so instead of showing a zero distance. See the [release notes](https://github.com/mjfrancese/SolidGround/releases/tag/v0.2.2) and its [Revit 2027 runtime evidence](docs/verification/revit-0.2.2-runtime-evidence.md).
 
 **Version 0.2.1** was released on 2026-12-17. It fixes the issues found while testing 0.2.0: plain labels, screen-reader names and error announcements, clearer boundary wording, smaller elevation requests, settings files with a byte-order mark, and exports that a later run no longer overwrites. See the [release notes](https://github.com/mjfrancese/SolidGround/releases/tag/v0.2.1) and its [Revit 2027 runtime evidence](docs/verification/revit-0.2.1-runtime-evidence.md).
 
