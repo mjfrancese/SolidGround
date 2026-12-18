@@ -518,6 +518,10 @@ public sealed class OpenTopographyUsgs1mSource : IElevationSource
     /// <see cref="HandleResponseAsync"/> (the data request) and <see cref="HandleBareAaiGridAsync"/> (the
     /// metadata request).
     /// </summary>
+    private static string DescribeKeyOrigin(OpenTopographyApiKeyOrigin origin) => origin == OpenTopographyApiKeyOrigin.SessionOverride
+        ? "the OpenTopography session key entered for this session"
+        : "OPENTOPOGRAPHY_API_KEY";
+
     private async ValueTask<OpenTopographyException> ClassifyNonSuccessResponseAsync(
         HttpResponseMessage response,
         string redactedRequestUri,
@@ -564,7 +568,7 @@ public sealed class OpenTopographyUsgs1mSource : IElevationSource
             string message = failure == OpenTopographyAuthorizationFailure.DatasetAccessDenied
                 ? $"OpenTopography denied access to the USGS1m dataset (HTTP 401). USGS 1 m access requires academic " +
                   $"authorization or an enterprise API key. Server message: {serverMessage}"
-                : $"OpenTopography rejected the configured API key (HTTP 401). Verify OPENTOPOGRAPHY_API_KEY is current " +
+                : $"OpenTopography rejected the configured API key (HTTP 401). Verify {DescribeKeyOrigin(apiKey.Origin)} is current " +
                   $"and correctly registered. Server message: {serverMessage}";
             return new OpenTopographyAuthorizationException(message, redactedRequestUri, failure, statusCode, serverMessage);
         }

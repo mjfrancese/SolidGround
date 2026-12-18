@@ -167,7 +167,7 @@ internal sealed class SettingsDialog : Window
         processSourceName = Text(current.Request.Process?.SourceName ?? string.Empty);
         processDataset = Text(current.Request.Process?.Dataset ?? string.Empty);
         processVerticalDatum = Text(current.Request.Process?.VerticalDatum ?? string.Empty);
-        processVerticalUnit = new ComboBox { ItemsSource = new object?[] { null, LengthUnit.UsSurveyFoot, LengthUnit.InternationalFoot, LengthUnit.Meter }, SelectedItem = current.Request.Process?.VerticalUnit, MinWidth = 240 };
+        processVerticalUnit = new ComboBox { ItemsSource = new object?[] { null, LengthUnit.UsSurveyFoot, LengthUnit.InternationalFoot, LengthUnit.Meter }, SelectedItem = current.Request.Process?.VerticalUnit, MinWidth = 240, ItemTemplate = DialogDisplayText.ItemTemplate() };
         processGeoid = Text(current.Request.Process?.Geoid ?? string.Empty);
         processCollectionStart = Text(current.Request.Process?.CollectionStart ?? string.Empty);
         processCollectionEnd = Text(current.Request.Process?.CollectionEnd ?? string.Empty);
@@ -283,8 +283,7 @@ internal sealed class SettingsDialog : Window
         shell.Children.Add(pages);
 
         error = new TextBlock { Foreground = colors.Error, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 6) };
-        AutomationProperties.SetName(error, "Settings error status");
-        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
+        DialogControlStyles.MakeAnnouncedStatus(error);
         Grid.SetRow(error, 2);
         shell.Children.Add(error);
         WrapPanel footer = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
@@ -589,19 +588,10 @@ internal sealed class SettingsDialog : Window
     private static ComboBox FriendlyChoice<T>(IEnumerable<T> values, T selected)
     {
         ComboBox box = Choice(values, selected);
-        FrameworkElementFactory text = new(typeof(TextBlock));
-        text.SetBinding(TextBlock.TextProperty, new Binding { Converter = new SettingsEnumDisplayConverter() });
-        box.ItemTemplate = new DataTemplate { VisualTree = text };
+        box.ItemTemplate = DialogDisplayText.ItemTemplate();
         return box;
     }
-    private static ComboBox OriginChoice(LocalOriginKind selected)
-    {
-        ComboBox box = Choice(Enum.GetValues<LocalOriginKind>(), selected);
-        FrameworkElementFactory text = new(typeof(TextBlock));
-        text.SetBinding(TextBlock.TextProperty, new Binding { Converter = new LocalOriginKindDisplayConverter() });
-        box.ItemTemplate = new DataTemplate { VisualTree = text };
-        return box;
-    }
+    private static ComboBox OriginChoice(LocalOriginKind selected) => FriendlyChoice(Enum.GetValues<LocalOriginKind>(), selected);
     private static StackPanel Horizontal(params UIElement[] children) { StackPanel panel = new() { Orientation = Orientation.Horizontal }; foreach (UIElement child in children) panel.Children.Add(child); return panel; }
     private static StackPanel FileField(TextBox box, string filter)
     {
@@ -1094,44 +1084,4 @@ internal sealed class SettingsDialog : Window
         "startNewSettings" => "Explicitly permits replacing an unreadable settings file when this draft is saved.",
         _ => AccessibleName(name),
     };
-}
-
-internal sealed class LocalOriginKindDisplayConverter : IValueConverter
-{
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
-    {
-        LocalOriginKind.AreaCentroid => "Centered on parcel or terrain (recommended)",
-        LocalOriginKind.Centroid => "Centered on terrain grid envelope",
-        LocalOriginKind.Southwest => "Southwest of terrain grid",
-        LocalOriginKind.Explicit => "Explicit raw X/Y/Z",
-        _ => string.Empty,
-    };
-
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
-}
-
-internal sealed class SettingsEnumDisplayConverter : IValueConverter
-{
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
-    {
-        TerrainAcquisitionMode.Fetch => "Live USGS 1 m",
-        TerrainAcquisitionMode.Process => "Local raster (.asc)",
-        LengthUnit.UsSurveyFoot => "U.S. survey foot",
-        LengthUnit.InternationalFoot => "International foot",
-        LengthUnit.Meter => "Metres",
-        DistanceDisplayFormat.UsSurveyFeet => "U.S. survey feet",
-        DistanceDisplayFormat.InternationalFeet => "International feet",
-        DistanceDisplayFormat.InternationalInches => "International inches",
-        DistanceDisplayFormat.FeetAndInches => "Feet and inches",
-        DistanceDisplayFormat.Metres => "Metres",
-        SimplificationMethod.CurvatureAware => "Curvature-aware (recommended)",
-        SimplificationMethod.TinError => "TIN error",
-        SimplificationMethod.UniformSampler => "Simple sampling",
-        AddressGeocoderProvider.Census => "Census (keyless default)",
-        AddressGeocoderProvider.Geocodio => "Geocodio",
-        AddressGeocoderProvider.Esri => "Esri",
-        _ => value?.ToString() ?? string.Empty,
-    };
-
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }

@@ -36,7 +36,7 @@ internal static class SessionApiKeyOverrides
 
     private static string RequireValue(string value) => string.IsNullOrWhiteSpace(value) ? throw new ArgumentException("A session key must not be blank.", nameof(value)) : value;
     private static void BumpRevision() => Interlocked.Increment(ref revision);
-    private sealed class SessionOpenTopographyProvider : IOpenTopographyApiKeyProvider { public OpenTopographyApiKey? GetApiKey() { string? value = openTopography; return value is null ? new EnvironmentOpenTopographyApiKeyProvider().GetApiKey() : new OpenTopographyApiKey(value); } }
+    private sealed class SessionOpenTopographyProvider : IOpenTopographyApiKeyProvider { public OpenTopographyApiKey? GetApiKey() { string? value = openTopography; return value is null ? new EnvironmentOpenTopographyApiKeyProvider().GetApiKey() : new OpenTopographyApiKey(value, OpenTopographyApiKeyOrigin.SessionOverride); } }
     private sealed class SessionGeocodioProvider : IGeocodioApiKeyProvider { public ApiKey? GetApiKey() { string? value = geocodio; return value is null ? new EnvironmentGeocodioApiKeyProvider().GetApiKey() : new ApiKey(value); } }
     private sealed class SessionEsriProvider : IEsriApiKeyProvider { public ApiKey? GetApiKey() { string? value = esri; return value is null ? new EnvironmentEsriApiKeyProvider().GetApiKey() : new ApiKey(value); } }
 }

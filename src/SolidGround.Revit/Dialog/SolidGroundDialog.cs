@@ -93,7 +93,8 @@ internal sealed class SolidGroundDialog : Window
     {
         TextBlock stage = Text("", palette, FontWeights.SemiBold);
         stage.SetBinding(TextBlock.TextProperty, new Binding(nameof(SolidGroundDialogViewModel.StageAnnouncement)));
-        AutomationProperties.SetName(stage, "Current stage");
+        // No fixed name: a screen reader must read the step itself ("Location, step 1 of 3").
+        AutomationProperties.SetLiveSetting(stage, AutomationLiveSetting.Polite);
 
         Button settings = Secondary("Settings", nameof(SolidGroundDialogViewModel.EditSettingsCommand), palette, "Edit SolidGround settings");
         DockPanel header = new() { Height = 72, Margin = new Thickness(24, 16, 24, 0) };
@@ -105,7 +106,7 @@ internal sealed class SolidGroundDialog : Window
         error.Foreground = palette.Error;
         error.SetBinding(TextBlock.TextProperty, new Binding(nameof(SolidGroundDialogViewModel.ErrorText)));
         error.SetBinding(VisibilityProperty, new Binding(nameof(SolidGroundDialogViewModel.ErrorText)) { Converter = TextPresenceVisibilityConverter.Instance });
-        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
+        DialogControlStyles.MakeAnnouncedStatus(error);
 
         TextBlock busy = Text("Looking up location or parcel…", palette, FontWeights.SemiBold);
         busy.Foreground = palette.Highlight;
@@ -140,7 +141,7 @@ internal sealed class SolidGroundDialog : Window
         StackPanel panel = new() { Margin = new Thickness(0, 8, 0, 8) };
         panel.Children.Add(Text("Find a location", palette, FontWeights.Bold));
         panel.Children.Add(Text("A location is used only to find and confirm a parcel.", palette));
-        ComboBox mode = new() { ItemsSource = Enum.GetValues<LocationEntryMode>(), Margin = new Thickness(0, 16, 0, 8) };
+        ComboBox mode = new() { ItemsSource = Enum.GetValues<LocationEntryMode>(), ItemTemplate = DialogDisplayText.ItemTemplate(), Margin = new Thickness(0, 16, 0, 8) };
         mode.SetBinding(ComboBox.SelectedItemProperty, new Binding(nameof(SolidGroundDialogViewModel.EntryMode)) { Mode = BindingMode.TwoWay });
         AutomationProperties.SetName(mode, "Location input type");
         panel.Children.Add(mode);
@@ -158,7 +159,7 @@ internal sealed class SolidGroundDialog : Window
 
         StackPanel other = new();
         other.Children.Add(Text("Other area options", palette, FontWeights.SemiBold));
-        other.Children.Add(Text("Use a bounding box, point and radius, or a local polygon instead of a parcel. This does not create a property line.", palette));
+        other.Children.Add(Text("Use a bounding box, point and radius, or a local polygon instead of a parcel. A bounding box or radius creates terrain only, with no property line. A local polygon is used as the legal boundary and creates a property line.", palette));
         StackPanel boundingBox = new();
         boundingBox.Children.Add(Field("West longitude", Input("West longitude", nameof(SolidGroundDialogViewModel.WestText), palette), palette));
         boundingBox.Children.Add(Field("South latitude", Input("South latitude", nameof(SolidGroundDialogViewModel.SouthText), palette), palette));
@@ -241,7 +242,9 @@ internal sealed class SolidGroundDialog : Window
         details.Children.Add(BoundText(nameof(SolidGroundDialogViewModel.SourceSummary), palette));
         details.Children.Add(BoundText(nameof(SolidGroundDialogViewModel.LocationAttribution), palette));
         details.Children.Add(BoundText(nameof(SolidGroundDialogViewModel.ContainmentLabel), palette));
-        details.Children.Add(BoundText(nameof(SolidGroundDialogViewModel.AccuracyDisclaimer), palette));
+        TextBlock accuracyDisclaimer = BoundText(nameof(SolidGroundDialogViewModel.AccuracyDisclaimer), palette);
+        accuracyDisclaimer.SetBinding(VisibilityProperty, new Binding(nameof(SolidGroundDialogViewModel.AccuracyDisclaimer)) { Converter = TextPresenceVisibilityConverter.Instance });
+        details.Children.Add(accuracyDisclaimer);
         TextBlock budgetWarning = BoundText(nameof(SolidGroundDialogViewModel.NativePointBudgetWarning), palette);
         budgetWarning.Foreground = palette.Error;
         budgetWarning.SetBinding(VisibilityProperty, new Binding(nameof(SolidGroundDialogViewModel.NativePointBudgetWarning)) { Converter = TextPresenceVisibilityConverter.Instance });

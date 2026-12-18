@@ -108,6 +108,29 @@ public sealed class OpenTopographyUsgs1mSourceTests
         AssertSingleWellFormedRequest(handler);
     }
 
+    [Theory]
+    [InlineData(OpenTopographyApiKeyOrigin.EnvironmentVariable, "Verify OPENTOPOGRAPHY_API_KEY is current")]
+    [InlineData(OpenTopographyApiKeyOrigin.SessionOverride, "Verify the OpenTopography session key entered for this session is current")]
+    public async Task Returns401NamingWhereTheRejectedKeyCameFrom(OpenTopographyApiKeyOrigin origin, string expected)
+    {
+        string body = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><error>Error: Not a valid format API Key.</error>""";
+        var handler = new FakeHttpMessageHandler((_, _) => TextResponse(HttpStatusCode.Unauthorized, body, "application/xml"));
+        using var httpClient = new HttpClient(handler);
+        OpenTopographyApiKey key = new(FakeKey, origin);
+        OpenTopographyUsgs1mSource source = new(httpClient, new StaticOpenTopographyApiKeyProvider(key));
+
+        OpenTopographyAuthorizationException error = await Assert.ThrowsAsync<OpenTopographyAuthorizationException>(
+            () => source.AcquireAsync(SmallRequest(), TestContext.Current.CancellationToken).AsTask());
+
+        Assert.Equal(OpenTopographyAuthorizationFailure.ApiKeyRejected, error.Failure);
+        Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(FakeKey, error.Message, StringComparison.Ordinal);
+        if (origin == OpenTopographyApiKeyOrigin.SessionOverride)
+        {
+            Assert.DoesNotContain("OPENTOPOGRAPHY_API_KEY", error.Message, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public async Task Returns401WithAKeyContainingAnAngleBracketStillFullyRedactsIt()
     {

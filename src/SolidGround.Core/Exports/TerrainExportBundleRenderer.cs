@@ -517,6 +517,19 @@ public static class TerrainExportBaseName
         }
     }
 
+    /// <summary>
+    /// Returns <paramref name="baseName"/> followed by the run's UTC creation time, for example
+    /// <c>terrain-20261217T153045Z</c>. A host that writes many runs into one shared folder uses it so a later
+    /// run never replaces an earlier run's files.
+    /// </summary>
+    public static string ForRun(string baseName, DateTimeOffset createdAt)
+    {
+        Validate(baseName, nameof(baseName));
+        string runName = baseName + "-" + createdAt.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        Validate(runName, nameof(baseName));
+        return runName;
+    }
+
     private static bool IsAllowedCharacter(char c) =>
         (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c is '.' or '_' or '-';
 }

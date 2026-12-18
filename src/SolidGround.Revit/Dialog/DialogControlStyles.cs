@@ -1,4 +1,7 @@
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.ComponentModel;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -156,6 +159,8 @@ internal static class DialogControlStyles
         style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(8, 6, 8, 6)));
         style.Setters.Add(new Setter(Control.FocusVisualStyleProperty, FocusVisualStyle(palette)));
         style.Setters.Add(new Setter(Control.TemplateProperty, SelectorItemTemplate(targetType, palette)));
+        // Without this, UI Automation names an item by its ToString(), which for a record is a field dump.
+        style.Setters.Add(new Setter(AutomationProperties.NameProperty, new Binding { Converter = DialogDisplayText.Converter.Instance }));
         style.Triggers.Add(new Trigger { Property = UIElement.IsMouseOverProperty, Value = true, Setters = { new Setter(Control.BackgroundProperty, palette.SurfaceRaised) } });
         style.Triggers.Add(new Trigger { Property = Selector.IsSelectedProperty, Value = true, Setters = { new Setter(Control.BackgroundProperty, palette.Selection), new Setter(Control.ForegroundProperty, palette.OnSelection) } });
         style.Triggers.Add(new Trigger { Property = UIElement.IsEnabledProperty, Value = false, Setters = { new Setter(Control.BackgroundProperty, palette.DisabledSurface), new Setter(Control.ForegroundProperty, palette.DisabledText) } });
@@ -435,4 +440,22 @@ internal static class DialogControlStyles
 
     private static Binding TemplateBinding(DependencyProperty property) => new(property.Name) { RelativeSource = TemplatedParent() };
     private static RelativeSource TemplatedParent() => new(RelativeSourceMode.TemplatedParent);
+
+    /// <summary>
+    /// Makes <paramref name="status"/> an assertive live region that screen readers announce each time its text
+    /// changes. Its accessible name stays its own text: a fixed name would hide the message.
+    /// WPF does not raise the live-region event by itself when text changes.
+    /// </summary>
+    internal static void MakeAnnouncedStatus(TextBlock status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Assertive);
+        DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock)).AddValueChanged(status, (_, _) =>
+        {
+            if (!string.IsNullOrEmpty(status.Text) && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            {
+                UIElementAutomationPeer.CreatePeerForElement(status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            }
+        });
+    }
 }

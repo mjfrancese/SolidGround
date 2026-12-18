@@ -116,12 +116,22 @@ internal sealed partial class SolidGroundDialogViewModel : ObservableObject
         DescribeParcel(selected);
     public string SelectedParcelSourceTerms => SelectedParcelCandidate is not { } selected ? string.Empty :
         $"Source: {selected.Candidate.SourceIdentity}. {selected.Candidate.LicenseDisclaimerText}";
-    public string AccuracyDisclaimer => _inputs.ParcelSource is null
-        ? ParcelBoundaryCandidate.NotASurveyDisclaimer
-        : ParcelBoundaryCandidate.NotASurveyDisclaimer;
+    /// <summary>
+    /// The boundary disclaimer that applies to the current area: the tax-map sentence only for a parcel from a
+    /// parcel source, a supplied-polygon sentence for a local polygon, and nothing for a box or radius, which
+    /// have no legal boundary.
+    /// </summary>
+    public string AccuracyDisclaimer => _explicitAreaOfInterest switch
+    {
+        null => ParcelBoundaryCandidate.NotASurveyDisclaimer,
+        ParcelGeometryAoi => LocalPolygonDisclaimer,
+        _ => string.Empty,
+    };
+    internal const string LocalPolygonDisclaimer =
+        "This boundary is the local polygon you supplied. SolidGround does not verify it, and it is not a survey.";
     public RevitSettings? EffectiveSettings => _effectiveSettings;
     public string SettingsSummary => _effectiveSettings is null ? "Settings were loaded for this run." :
-        $"{_effectiveSettings.Request.Mode} · {PointBudget.ToString(CultureInfo.InvariantCulture)} points · {SelectedOutputUnit}";
+        $"{DialogDisplayText.Describe(_effectiveSettings.Request.Mode)} · {PointBudget.ToString("N0", CultureInfo.CurrentCulture)} points · {DialogDisplayText.Describe(SelectedOutputUnit)}";
     public string SourceSummary => EffectiveMode == TerrainAcquisitionMode.Fetch
         ? "USGS 1 m elevation through OpenTopography; Find does not request elevation. " + OpenTopographyUsgs1mSource.AttributionNotice
         : "Local elevation input will be read only after Create toposolid.";
@@ -757,7 +767,7 @@ internal sealed partial class SolidGroundDialogViewModel : ObservableObject
         }
         else if (string.IsNullOrWhiteSpace(AddressText))
         {
-            error = "Enter a street address or select Coordinates.";
+            error = "Enter a street address or choose Latitude and longitude.";
         }
 
         return null;
@@ -789,7 +799,7 @@ internal sealed partial class SolidGroundDialogViewModel : ObservableObject
                     area = polygon;
                     return true;
                 default:
-                    error = "Choose BoundingBox, Radius, or LocalGeometry before using another area.";
+                    error = "Choose a bounding box, point and radius, or local polygon before using another area.";
                     return false;
             }
         }
@@ -961,6 +971,7 @@ internal sealed partial class SolidGroundDialogViewModel : ObservableObject
         OnPropertyChanged(nameof(CanSelectLocation));
         OnPropertyChanged(nameof(UsedNearbyTier));
         OnPropertyChanged(nameof(NearbyTierNoticeText));
+        OnPropertyChanged(nameof(AccuracyDisclaimer));
         UseLocationCommand.NotifyCanExecuteChanged();
         UseParcelCommand.NotifyCanExecuteChanged();
         CreateCommand.NotifyCanExecuteChanged();

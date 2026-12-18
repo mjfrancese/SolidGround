@@ -41,7 +41,8 @@ public sealed class ParcelFetchEnvelopePlannerTests
             Wgs84BoundingBoxAoi request = ParcelFetchEnvelopePlanner.Build(legalParcel, LinearDistance.Meters(marginMeters));
             int candidatesVisited = 0;
 
-            foreach (NorthAmericanUtmDefinition candidate in NorthAmericanUtmWellKnownText.Definitions)
+            foreach (NorthAmericanUtmDefinition candidate in NorthAmericanUtmWellKnownText.Definitions
+                .Where(candidate => ParcelFetchEnvelopePlanner.CandidateRepresentsParcel(legalParcel, candidate)))
             {
                 foreach (Coordinate2D geographicPoint in InverseCandidateTerrainBoundarySamples(
                     legalParcel, candidate, LinearDistance.Meters(marginMeters), sampleSpacingMeters: 1d))
@@ -54,8 +55,51 @@ public sealed class ParcelFetchEnvelopePlannerTests
                 candidatesVisited++;
             }
 
-            Assert.Equal(NorthAmericanUtmWellKnownText.Definitions.Count, candidatesVisited);
+            // Every realization of at least the parcel's own zone and its neighbors on each side stays in the union.
+            Assert.True(candidatesVisited >= 3 * 4, $"Only {candidatesVisited} candidates represented the parcel.");
         }
+    }
+
+    [Fact]
+    public void BuildLeavesOutDistantZonesWhoseTransformCannotRepresentTheParcel()
+    {
+        ParcelGeometryAoi legalParcel = ExampleSiteLegalParcel();
+
+        foreach (NorthAmericanUtmDefinition candidate in NorthAmericanUtmWellKnownText.Definitions)
+        {
+            bool represents = ParcelFetchEnvelopePlanner.CandidateRepresentsParcel(legalParcel, candidate);
+            // Measured at the example site: zones 13-17 round-trip within 0.2 m; zones 12 and 18 miss by meters.
+            Assert.Equal(candidate.Zone is >= 13 and <= 17, represents);
+        }
+    }
+
+    [Fact]
+    public void BuildKeepsTheExampleParcelRequestNearTheMinimumFetchSize()
+    {
+        // 0.2.0 unioned every zone, and ProjNet's far-zone inverse errors stretched this request to about
+        // 999 m by 204 m. Only zones that represent the parcel now contribute.
+        Wgs84BoundingBoxAoi request = ParcelFetchEnvelopePlanner.Build(ExampleSiteLegalParcel(), LinearDistance.Zero);
+        double middleLatitude = (request.SouthLatitude + request.NorthLatitude) / 2d;
+        double widthMeters = (request.EastLongitude - request.WestLongitude) * Wgs84Ellipsoid.MetersPerDegreeLongitude(middleLatitude);
+        double heightMeters = (request.NorthLatitude - request.SouthLatitude) * Wgs84Ellipsoid.MetersPerDegreeLatitude(middleLatitude);
+
+        Assert.InRange(widthMeters, 100d, 120d);
+        Assert.InRange(heightMeters, 100d, 120d);
+    }
+
+    [Fact]
+    public void BuildRejectsAParcelNoSupportedZoneCanRepresent()
+    {
+        // Synthetic open-ocean square far west of zone 10N; it names no real parcel.
+        ParcelGeometryAoi farWest = new(
+            ParcelGeometryFormat.Wkt,
+            "POLYGON ((-170.0000 10.0000, -169.9996 10.0000, -169.9996 10.0004, -170.0000 10.0004, -170.0000 10.0000))",
+            Wgs84Reference);
+
+        ParcelFetchEnvelopePlanningException exception = Assert.Throws<ParcelFetchEnvelopePlanningException>(
+            () => ParcelFetchEnvelopePlanner.Build(farWest, LinearDistance.Zero));
+
+        Assert.Contains("No supported NAD83 UTM zone", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]

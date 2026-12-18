@@ -63,6 +63,8 @@ failed (and what was done), or not run.
 
 ## Findings not fixed in 0.2.0
 
+0.2.1 fixes or explains each of these; see `revit-0.2.1-runtime-evidence.md`.
+
 - Location type, elevation mode and the Review summary show internal enum names ("BoundingBox",
   "LocalGeometry", "Process", "Fetch · 15000 points · UsSurveyFoot").
 - List and combo items expose record dumps as their accessible names (for example

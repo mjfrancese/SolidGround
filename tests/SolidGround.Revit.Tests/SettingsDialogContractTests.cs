@@ -27,8 +27,13 @@ public sealed class SettingsDialogContractTests
                 Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetHelpText(element)));
             }
 
-            TextBlock error = FindLogical<TextBlock>(dialog).Single(element => AutomationProperties.GetName(element) == "Settings error status");
-            Assert.Equal(AutomationLiveSetting.Assertive, AutomationProperties.GetLiveSetting(error));
+            TextBlock error = FindLogical<TextBlock>(dialog).Single(element => AutomationProperties.GetLiveSetting(element) == AutomationLiveSetting.Assertive);
+            // The error has no fixed name, so a screen reader reads the message itself.
+            Assert.Equal(string.Empty, AutomationProperties.GetName(error));
+            Assert.IsType<TextBox>(dialog.AutomationElements["pointBudget"]).Text = "not a number";
+            FindButton(dialog, "Save settings").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("Maximum terrain points must be a positive whole number.", error.Text);
+            Assert.Equal(error.Text, UIElementAutomationPeer.CreatePeerForElement(error)!.GetName());
         });
     }
 

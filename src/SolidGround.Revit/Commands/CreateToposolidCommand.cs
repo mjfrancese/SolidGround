@@ -296,10 +296,14 @@ public sealed class CreateToposolidCommand : IExternalCommand
             return Result.Cancelled;
         }
 
+        // Each run gets its own file names: the default export folder is shared by every model and run, so a
+        // fixed base name let a later terrain replace an earlier terrain's export and placement record.
+        string exportBaseName;
         FileSystemTerrainExporter exporter;
         try
         {
-            exporter = new FileSystemTerrainExporter(context.Settings.Request.Output.Directory, context.Settings.Request.Output.BaseName);
+            exportBaseName = TerrainExportBaseName.ForRun(context.Settings.Request.Output.BaseName, DateTimeOffset.UtcNow);
+            exporter = new FileSystemTerrainExporter(context.Settings.Request.Output.Directory, exportBaseName);
         }
         catch (ArgumentException ex)
         {
@@ -319,8 +323,8 @@ public sealed class CreateToposolidCommand : IExternalCommand
             return Result.Cancelled;
         }
 
-        string exportDocumentFileName = context.Settings.Request.Output.BaseName + TerrainExportBundleRenderer.DocumentFileSuffix;
-        string exportPointsFileName = context.Settings.Request.Output.BaseName + TerrainExportBundleRenderer.PointsFileSuffix;
+        string exportDocumentFileName = exportBaseName + TerrainExportBundleRenderer.DocumentFileSuffix;
+        string exportPointsFileName = exportBaseName + TerrainExportBundleRenderer.PointsFileSuffix;
 
         // ==== Stage 4: Geometry construction (pre-transaction; Document untouched) =========================
         IList<XYZ> points = BoundaryGeometryBuilder.BuildPoints(acquisition.Outcome.Payload.Samples, revitUnit);
@@ -1237,7 +1241,9 @@ public sealed class CreateToposolidCommand : IExternalCommand
         try
         {
             PlacementRecord record = draft.ToRecord(elementId, DateTime.UtcNow);
-            placementPath = PlacementRecordWriter.Write(context.Settings.Request.Output.Directory, context.Settings.Request.Output.BaseName, record);
+            // The placement record shares this run's export base name (see the per-run name at export time).
+            string runBaseName = draft.ExportDocument[..^TerrainExportBundleRenderer.DocumentFileSuffix.Length];
+            placementPath = PlacementRecordWriter.Write(context.Settings.Request.Output.Directory, runBaseName, record);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {

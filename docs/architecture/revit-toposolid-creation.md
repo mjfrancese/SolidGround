@@ -887,8 +887,11 @@ is already durable by this point, so nothing here may flip `Result` away from `S
 
 ## Placement record schema
 
-Written to `<output.directory>\<output.baseName>.revit-placement.json` by `PlacementRecordWriter.Write`, only
-after a confirmed `Committed` status. Indented UTF-8, no BOM, `\n` newlines, camelCase property names, fixed
+Written to `<output.directory>\<run base name>.revit-placement.json` by `PlacementRecordWriter.Write`, only
+after a confirmed `Committed` status. Since 0.2.1 the run base name is `output.baseName` followed by the run's
+UTC creation time (`TerrainExportBaseName.ForRun`, for example `terrain-20261217T153045Z`), and the export
+document and points file use the same run name. The default export folder is shared by every model and run, so
+a fixed name let a later terrain replace an earlier terrain's files. The example below predates this change. Indented UTF-8, no BOM, `\n` newlines, camelCase property names, fixed
 property order — mirroring `TerrainExportBundleRenderer`'s own conventions, never a reflection-based
 serializer.
 

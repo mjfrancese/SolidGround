@@ -12,8 +12,9 @@ namespace SolidGround.Core.Processing;
 /// <summary>
 /// Builds a bounded, numerically conservative WGS 84 request envelope for a legal parcel before source-grid
 /// CRS metadata is available. It derives the union from the same terrain-only projected buffers for every
-/// verified NAD83 UTM candidate; it does not issue an acquisition request or select a source CRS. It is not
-/// a formal unbounded coverage proof; post-grid complete-coverage validation remains authoritative.
+/// verified NAD83 UTM candidate whose transform can represent the parcel (see
+/// <see cref="MaximumCandidateRoundTripError"/>); it does not issue an acquisition request or select a source
+/// CRS. It is not a formal unbounded coverage proof; post-grid complete-coverage validation remains authoritative.
 /// </summary>
 public static class ParcelFetchEnvelopePlanner
 {
@@ -26,6 +27,16 @@ public static class ParcelFetchEnvelopePlanner
     /// allowance, not a legal-boundary or terrain-buffer edit, and does not establish a formal global guarantee.
     /// </summary>
     public static readonly LinearDistance NumericalPadding = LinearDistance.Meters(10d);
+
+    /// <summary>
+    /// The largest distance a parcel vertex may move when projected into a candidate UTM zone and back. ProjNet's
+    /// transverse Mercator loses accuracy far from a zone's central meridian: at the public example site the round
+    /// trip misses by at most 0.2 m in zones 13 through 17, but by 4.4 m, 8.4 m, 79 m, 130 m and 796 m in zones 12,
+    /// 18, 11, 19 and 10. A candidate beyond this limit (half the 1 m USGS grid pitch) cannot place the parcel on its
+    /// own grid, so a grid in that zone could not be processed correctly anyway; its inverse samples are wrong by
+    /// that much and would only stretch the request. Such a candidate is left out of the union.
+    /// </summary>
+    public static readonly LinearDistance MaximumCandidateRoundTripError = LinearDistance.Meters(0.5d);
 
     /// <summary>Caps per-candidate inverse samples so a pathological local parcel cannot cause unbounded preflight work.</summary>
     public const int MaximumSamplesPerCandidate = 250_000;
@@ -57,10 +68,12 @@ public static class ParcelFetchEnvelopePlanner
         GeographicBounds bounds = new();
         foreach (NorthAmericanUtmDefinition candidate in NorthAmericanUtmWellKnownText.Definitions)
         {
-            string targetWkt = NorthAmericanUtmWellKnownText.Create(candidate.EpsgCode, PlanningPlaceholderVerticalReference);
-            IHorizontalCoordinateTransform transform = ProjNetHorizontalCoordinateTransformFactory.Create(
-                ProjNetHorizontalCoordinateTransformFactory.Wgs84WellKnownText,
-                targetWkt);
+            IHorizontalCoordinateTransform transform = CreateCandidateTransform(candidate);
+            if (!RepresentsParcel(legalRegion, transform))
+            {
+                continue;
+            }
+
             PolygonalRegion projectedLegalRegion = PolygonalRegionReprojection.Reproject(
                 legalRegion,
                 transform,
@@ -85,7 +98,10 @@ public static class ParcelFetchEnvelopePlanner
 
         if (!bounds.HasValue)
         {
-            throw new ParcelFetchEnvelopePlanningException("The legal parcel produced no finite inverse-transform samples for a fetch envelope.");
+            throw new ParcelFetchEnvelopePlanningException(
+                "No supported NAD83 UTM zone (10N through 19N) can represent this legal parcel within " +
+                $"{MaximumCandidateRoundTripError.ToMeters():G} m, so no fetch envelope was planned. " +
+                "The USGS 1 m path supports parcels in the contiguous United States.");
         }
 
         (double west, double south, double east, double north) = Pad(bounds, NumericalPadding.ToMeters());
@@ -103,6 +119,46 @@ public static class ParcelFetchEnvelopePlanner
         // Reuse the established 110 m minimum fetch-side policy after all projected-buffer samples and the
         // explicit numerical allowance are included. This adds no geographic approximation of terrainMargin.
         return AoiNormalizer.Normalize(rawEnvelope).FetchEnvelope;
+    }
+
+    /// <summary>
+    /// Reports whether <paramref name="candidate"/>'s transform returns every vertex of <paramref name="legalParcel"/>
+    /// to within <see cref="MaximumCandidateRoundTripError"/> after projecting it forward and back.
+    /// </summary>
+    public static bool CandidateRepresentsParcel(ParcelGeometryAoi legalParcel, NorthAmericanUtmDefinition candidate)
+    {
+        ArgumentNullException.ThrowIfNull(legalParcel);
+        ArgumentNullException.ThrowIfNull(candidate);
+        return RepresentsParcel(ParcelGeometryParser.Parse(legalParcel), CreateCandidateTransform(candidate));
+    }
+
+    private static IHorizontalCoordinateTransform CreateCandidateTransform(NorthAmericanUtmDefinition candidate) =>
+        ProjNetHorizontalCoordinateTransformFactory.Create(
+            ProjNetHorizontalCoordinateTransformFactory.Wgs84WellKnownText,
+            NorthAmericanUtmWellKnownText.Create(candidate.EpsgCode, PlanningPlaceholderVerticalReference));
+
+    private static bool RepresentsParcel(PolygonalRegion legalRegion, IHorizontalCoordinateTransform transform)
+    {
+        double limitMeters = MaximumCandidateRoundTripError.ToMeters();
+        foreach (PolygonRings polygon in legalRegion.Polygons)
+        {
+            foreach (IReadOnlyList<Coordinate2D> ring in polygon.Holes.Prepend(polygon.Shell))
+            {
+                foreach (Coordinate2D vertex in ring)
+                {
+                    Coordinate2D returned = transform.Inverse(transform.Forward(vertex));
+                    double east = (returned.X - vertex.X) * Wgs84Ellipsoid.MetersPerDegreeLongitude(vertex.Y);
+                    double north = (returned.Y - vertex.Y) * Wgs84Ellipsoid.MetersPerDegreeLatitude(vertex.Y);
+                    double error = Math.Sqrt((east * east) + (north * north));
+                    if (!double.IsFinite(error) || error > limitMeters)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
     }
 
     private static void VisitDensifiedCoverageBoundary(PolygonalRegion region, Action<Coordinate2D> visitor)

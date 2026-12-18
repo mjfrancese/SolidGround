@@ -26,6 +26,7 @@ internal sealed record UiSettingsDraft(RevitSettings Settings, SettingsFileVersi
 internal static class UiSettingsStore
 {
     private static readonly UTF8Encoding Utf8NoBom = new(false);
+    private static ReadOnlySpan<byte> Utf8ByteOrderMark => [0xEF, 0xBB, 0xBF];
     private static readonly JsonSerializerOptions StrictRequestOptions = new(TerrainRequestSettings.JsonOptions)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
@@ -135,7 +136,14 @@ internal static class UiSettingsStore
 
     private static RevitSettings Decode(byte[] bytes, string path)
     {
-        JsonNode? node = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Disallow, AllowTrailingCommas = false });
+        // Editors such as Windows PowerShell 5.1 add a UTF-8 byte-order mark; the JSON reader does not skip it.
+        ReadOnlySpan<byte> json = bytes;
+        if (json.StartsWith(Utf8ByteOrderMark))
+        {
+            json = json[Utf8ByteOrderMark.Length..];
+        }
+
+        JsonNode? node = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Disallow, AllowTrailingCommas = false });
         JsonObject root = node as JsonObject ?? throw new FormatException("The root must be a JSON object.");
         string[] required = ["schemaVersion", "request", "levelName", "toposolidTypeName", "terrainExtensionMeters", "distanceDisplayFormat", "addressAndParcel"];
         foreach (KeyValuePair<string, JsonNode?> property in root)
