@@ -1165,12 +1165,13 @@ this note's own sections plus this session:
 
 ## Known limitations
 
-- **Cosmetic (2026-09-27, manual evidence): a parcel that actually contains the queried point reads "0.0 m from
+- **Fixed (2026-12-18, #36): a parcel that actually contains the queried point used to read "0.0 m from
   this point."** The nearby-parcel-fallback verification's exact-hit regression (see "Manual evidence (Revit
-  2027, 2026-09-27)" above) confirmed the containing case shows no nearby-tier notice, but its own listed
-  candidate still carries the same `DistanceMeters` template text used for a genuine nearby-tier result,
-  reading "0.0 m from this point" rather than a phrase that says outright that it contains the point (for
-  example "contains this point"). Not fixed in this closeout; a low-priority wording follow-up.
+  2027, 2026-09-27)" above) found that the containing case's listed candidate used the same distance template
+  as a genuine nearby-tier result; 0.2.0 still showed it as "Nearby distance: 0.0 ft". The list item now reads
+  "Contains the resolved location" for a containing parcel, matching the selected-parcel detail, while a
+  nearby-tier candidate keeps "Nearby distance: X" (`SolidGroundDialogViewModel.ParcelProximity`, pinned by
+  `DialogPlainLanguageTests.AContainingParcelSaysSoInsteadOfAZeroNearbyDistance`).
 
 ## Non-goals
 

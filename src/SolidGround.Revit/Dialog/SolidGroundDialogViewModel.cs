@@ -110,7 +110,7 @@ internal sealed partial class SolidGroundDialogViewModel : ObservableObject
         ? $"No parcel contains this point. Choose a nearby parcel explicitly (within {ParcelDistance(_nearbySearchRadiusMeters)})."
         : null;
     public string ContainmentLabel => SelectedParcelCandidate is null ? string.Empty :
-        SelectedParcelCandidate.DistanceMeters == 0d ? "Contains the resolved location" :
+        SelectedParcelCandidate.DistanceMeters == 0d ? ContainsResolvedLocation :
         $"Nearby: {ParcelDistance(SelectedParcelCandidate.DistanceMeters)} from the resolved location";
     public string SelectedParcelDetail => SelectedParcelCandidate is not { } selected ? string.Empty :
         DescribeParcel(selected);
@@ -463,7 +463,14 @@ internal sealed partial class SolidGroundDialogViewModel : ObservableObject
 
         FindCancelCommand.Execute(null);
         InvalidateCurrentOperation();
-        if (CurrentStep == SolidGroundDialogStep.Review)
+        if (CurrentStep == SolidGroundDialogStep.Review && _explicitAreaOfInterest is not null)
+        {
+            // A box, radius, or local polygon never had a Parcel step, so Back returns to where it was entered.
+            _explicitAreaOfInterest = null;
+            _flow.ReturnToLocation();
+            RefreshEstimate();
+        }
+        else if (CurrentStep == SolidGroundDialogStep.Review)
         {
             _flow.ReturnToParcel();
         }
@@ -920,12 +927,18 @@ internal sealed partial class SolidGroundDialogViewModel : ObservableObject
         $"Estimated {estimate.ApproximateOneMeterSamples.ToString("N0", CultureInfo.InvariantCulture)} samples at 3.28 ft spacing across " +
         $"{ParcelArea(estimate.EnvelopeSquareMeters)}. {estimate.Label}";
 
+    internal const string ContainsResolvedLocation = "Contains the resolved location";
+
+    /// <summary>A parcel list item's distance line: a containing parcel says so instead of showing a zero distance.</summary>
+    internal string ParcelProximity(double distanceMeters) =>
+        distanceMeters == 0d ? ContainsResolvedLocation : $"Nearby distance: {ParcelDistance(distanceMeters)}";
+
     private string DescribeParcel(ParcelProximityCandidate selected)
     {
         ParcelBoundaryCandidate candidate = selected.Candidate;
         string description = $"Parcel {candidate.ParcelId} · {ParcelArea(candidate.ComputedAreaSquareMeters)} · " +
             (selected.DistanceMeters == 0d
-                ? "Contains the resolved location"
+                ? ContainsResolvedLocation
                 : $"Nearby: {ParcelDistance(selected.DistanceMeters)} from the resolved location");
 
         if (candidate.LegalDescription is { } legalDescription)

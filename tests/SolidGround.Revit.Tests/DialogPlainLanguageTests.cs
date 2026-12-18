@@ -116,6 +116,42 @@ public sealed class DialogPlainLanguageTests
     }
 
     [Fact]
+    public void BackFromAnAreaReviewReturnsToTheLocationStepNotAnEmptyParcelStep()
+    {
+        StaTestHost.Run(() =>
+        {
+            SolidGroundDialogViewModel box = SolidGroundDialogBindingTests.CreateViewModel();
+            box.EntryMode = LocationEntryMode.BoundingBox;
+            (box.WestText, box.SouthText, box.EastText, box.NorthText) = ("-93.6045", "41.5905", "-93.6031", "41.5919");
+            box.FindCommand.Execute(null);
+            Assert.Equal(SolidGroundDialogStep.Review, box.CurrentStep);
+
+            box.BackCommand.Execute(null);
+
+            Assert.Equal(SolidGroundDialogStep.Location, box.CurrentStep);
+            Assert.Equal(LocationEntryMode.BoundingBox, box.EntryMode);
+            Assert.Equal("-93.6045", box.WestText);
+            box.FindCommand.Execute(null);
+            Assert.Equal(SolidGroundDialogStep.Review, box.CurrentStep);
+            Assert.Equal(string.Empty, box.AccuracyDisclaimer);
+        });
+    }
+
+    [Fact]
+    public void AContainingParcelSaysSoInsteadOfAZeroNearbyDistance()
+    {
+        StaTestHost.Run(() =>
+        {
+            SolidGroundDialogViewModel model = SolidGroundDialogBindingTests.CreateViewModel();
+
+            Assert.Equal("Contains the resolved location", model.ParcelProximity(0d));
+            string nearby = model.ParcelProximity(12d);
+            Assert.StartsWith("Nearby distance: ", nearby, StringComparison.Ordinal);
+            Assert.Equal("Nearby distance: " + model.ParcelDistance(12d), nearby);
+        });
+    }
+
+    [Fact]
     public void OtherAreaTextSaysAPolygonCreatesAPropertyLine()
     {
         StaTestHost.Run(() =>

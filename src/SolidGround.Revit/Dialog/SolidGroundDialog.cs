@@ -398,7 +398,7 @@ internal sealed class SolidGroundDialog : Window
     {
         FrameworkElementFactory panel = new(typeof(StackPanel));
         FrameworkElementFactory id = new(typeof(TextBlock)); id.SetBinding(TextBlock.TextProperty, new Binding("Candidate.ParcelId")); id.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold); panel.AppendChild(id);
-        FrameworkElementFactory status = new(typeof(TextBlock)); status.SetBinding(TextBlock.TextProperty, new Binding("DistanceMeters") { Converter = new ParcelMeasureConverter(_viewModel.ParcelDistance), StringFormat = "Nearby distance: {0}" }); status.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap); panel.AppendChild(status);
+        FrameworkElementFactory status = new(typeof(TextBlock)); status.SetBinding(TextBlock.TextProperty, new Binding("DistanceMeters") { Converter = new ParcelMeasureConverter(_viewModel.ParcelProximity) }); status.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap); panel.AppendChild(status);
         FrameworkElementFactory area = new(typeof(TextBlock)); area.SetBinding(TextBlock.TextProperty, new Binding("Candidate.ComputedAreaSquareMeters") { Converter = new ParcelMeasureConverter(_viewModel.ParcelArea), StringFormat = "Legal area: {0}" }); panel.AppendChild(area);
         FrameworkElementFactory source = new(typeof(TextBlock)); source.SetBinding(TextBlock.TextProperty, new Binding("Candidate.SourceIdentity") { StringFormat = "Source: {0}" }); source.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap); panel.AppendChild(source);
         return new DataTemplate { VisualTree = panel };
