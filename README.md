@@ -2,7 +2,7 @@
 
 SolidGround is a free, open-source Revit 2027 add-in that turns real, measured ground elevation data into a native Revit terrain surface for one property — clipped to the parcel, simplified to a safe size, and labeled with a record of exactly where the data came from. It's built for architects, designers, and builders who want a quick, real terrain surface instead of a flat pad or hand-traced contours.
 
-**Status:** version 0.1.0 was released 2026-09-25. The workflow below describes the current development source; its usability overhaul is awaiting Revit runtime acceptance and a new release. See [Status and roadmap](#status-and-roadmap) below.
+**Status:** version 0.2.0 was released 2026-12-17, with the guided workflow described below. See [Status and roadmap](#status-and-roadmap) below.
 
 ## Contents
 
@@ -120,9 +120,9 @@ Other real limitations, honestly listed:
 
 ## Status and roadmap
 
-**Version 0.1.0** was released on 2026-09-25 — the first installable version for Revit 2027. See the [release notes](https://github.com/mjfrancese/SolidGround/releases/tag/v0.1.0).
+**Version 0.2.0** was released on 2026-12-17. It adds address and parcel confirmation, guided Settings, a shorter creation flow, terrain-only extension, duplicate and copy detection, and source-grid outline heights. See the [release notes](https://github.com/mjfrancese/SolidGround/releases/tag/v0.2.0). Its [Revit 2027 runtime evidence](docs/verification/revit-0.2.0-runtime-evidence.md) marks every check passed, failed or not run. Keyboard, screen-reader, theme and outside-user usability checks remain open.
 
-Phase 3 added address and parcel confirmation in development source. The current #60 and Phase 4A work adds guided Settings, a shorter creation flow, terrain-only extension, integrity checks, and offline accuracy scoring. Native geometry, Undo, save/reopen, and usability acceptance remain open until the [Revit 2027 runtime checks](docs/verification/revit-60-runtime-checklist.md) are completed. These changes have not been published as a release.
+**Version 0.1.0** was released on 2026-09-25 — the first installable version for Revit 2027.
 
 ## For developers
 
